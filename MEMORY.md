@@ -24,11 +24,11 @@
 
 | Agent | Model | Status | Current Task | Blocked On |
 |-------|-------|--------|-------------|------------|
-| A | Codex | PHASE 1 COMPLETE | Merged to main | — |
-| B | Codex | PHASE 1 COMPLETE | Merged to main | — |
-| C | Gemini | PHASE 1 COMPLETE | Merged to main | — |
-| D | Sonnet | PHASE 1 COMPLETE | Merged to main | — |
-| Orchestrator | Opus | ACTIVE | Phase 1 complete, preparing Phase 2 | — |
+| A | Codex | PHASE 2 PENDING | ABI export + Base deploy + verify | — |
+| B | Codex | PHASE 2 PENDING | Swap sim, routes, tx pipeline, paper mode | A ABI (soft dep) |
+| C | Gemini | PHASE 2 COMPLETE | Quality fixes merged to main | — |
+| D | Sonnet | PHASE 2 COMPLETE | Telegram, PM2, build scripts merged to main | — |
+| Orchestrator | Opus | ACTIVE | D+C merged, A+B pending | — |
 
 ## Deployed Contracts
 
@@ -86,26 +86,38 @@
 
 ## Phase 2: Execution Pipeline
 
-> Status: NOT STARTED
+> Status: IN PROGRESS — D+C merged to main, A+B pending
 
-- [ ] A: Contracts deployed to Base (testnet or mainnet)
-- [ ] A: ABIs exported to shared/src/abis/
-- [ ] B: swap-simulator.ts (V2 + V3 single-tick, unit tests pass)
-- [ ] B: route-finder.ts (direct + triangular)
-- [ ] B: tx-builder.ts + tx-submitter.ts + gas-estimator.ts
-- [x] C: pool-factory-monitor.ts + liquidity-filter.ts
-- [x] C-P2-1: Add DB Indexes for KPI Query Performance
-- [x] C-P2-2: Wire Notifications to Telegram
-- [x] C-P2-3: Paper Trade Awareness in KPI Engine
-- [x] C-P2-4: System Pause Check in Pair Lifecycle
-- [ ] D: telegram-bot.ts + PM2 config finalized
+- [ ] A: ABIs exported to shared/src/abis/ (A-P2-1) — UNBLOCKS Agent B
+- [ ] A: Contracts deployed to Base mainnet (A-P2-2)
+- [ ] A: Post-deployment verification (A-P2-3)
+- [ ] B: swap-simulator.ts + unit tests (B-P2-1)
+- [ ] B: route-finder.ts direct + triangular (B-P2-2)
+- [ ] B: profitability.ts (B-P2-3)
+- [ ] B: tx-builder.ts (B-P2-4)
+- [ ] B: tx-submitter.ts (B-P2-5)
+- [ ] B: gas-estimator.ts (B-P2-6)
+- [ ] B: index.ts with --paper mode (B-P2-7)
+- [ ] B: trade-logger.ts (B-P2-8)
+- [x] C: pool-factory-monitor.ts + liquidity-filter.ts (shipped in Phase 1)
+- [x] C: DB indexes for KPI queries (C-P2-1)
+- [x] C: Wire notifications to Telegram (C-P2-2)
+- [x] C: Paper trade awareness in KPI engine (C-P2-3)
+- [x] C: System pause check in lifecycle (C-P2-4)
+- [x] D: Telegram bot enhancement — /approve, /reject, /pending, alerts, trade notifs (D-P2-1)
+- [x] D: PM2 config — paper mode default, restart policies (D-P2-2)
+- [x] D: ABI type export prepared in shared (D-P2-3)
+- [x] D: Build scripts in root package.json (D-P2-4)
+- [x] D: Environment validation script (D-P2-5)
 - [ ] Orchestrator: end-to-end paper trade test on Base passes
 
 ### Log
 
 ```
 [2026-03-17 08:24 UTC] Agent C: shipped pool-factory-monitor.ts, liquidity-filter.ts, telegram-bot.ts, audit-log.ts, index.ts
-[2026-03-17 09:15 UTC] Agent C: Phase 2 quality fixes — DB indexes, telegram wiring, paper awareness, pause check
+[2026-03-17 09:10 UTC] Orchestrator: Phase 2 guide files created (docs/codex.md, gemini.md, sonnet.md, opus.md)
+[2026-03-17 09:15 UTC] Agent D+C: Phase 2 work shipped — telegram enhanced, PM2 hardened, DB indexes, lifecycle wiring, paper awareness
+[2026-03-17 09:20 UTC] Orchestrator: merged agent-d/integration to main (commit 9635b1a). D+C Phase 2 complete.
 ```
 
 ---
@@ -186,8 +198,12 @@
 ## Known Issues / Decisions
 
 ```
-// Track blockers, architectural decisions, and deferred items here
-// Format: [YYYY-MM-DD] ISSUE/DECISION: description — STATUS
+[2026-03-17] DECISION: Phase 2 assignments phase-gated — agents told to STOP after Phase 2 tasks — ACTIVE
+[2026-03-17] DECISION: Agent D enhances Agent C's telegram-bot.ts scaffold (not separate bot) — RESOLVED
+[2026-03-17] DECISION: PM2 starts scanners in --paper mode by default for safety — ACTIVE
+[2026-03-17] DECISION: Agent B can proceed without ABI (soft dep) — extract from contract source as fallback — ACTIVE
+[2026-03-17] ISSUE: Gemini reverted main + agent-d/integration branches during Phase 2. Recovered via dangling commit 9635b1a. — RESOLVED
+[2026-03-17] NOTE: Must use Node <=24 for better-sqlite3 native compilation — ACTIVE
 ```
 
 ---
