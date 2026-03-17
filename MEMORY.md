@@ -24,11 +24,11 @@
 
 | Agent | Model | Status | Current Task | Blocked On |
 |-------|-------|--------|-------------|------------|
-| A | Codex | PHASE 2 PENDING | ABI export + Base deploy + verify | — |
-| B | Codex | PHASE 2 PENDING | Swap sim, routes, tx pipeline, paper mode | A ABI (soft dep) |
+| A | Codex | PHASE 2 COMPLETE | ABI exported; Base deploy blocked on env vars | FLASH_API_KEY, BASE_RPC_URL, DEPLOYER_PRIVATE_KEY |
+| B | Codex | PHASE 2 COMPLETE | Scanner pipeline shipped + 4/4 tests pass | — |
 | C | Gemini | PHASE 2 COMPLETE | Quality fixes merged to main | — |
 | D | Sonnet | PHASE 2 COMPLETE | Telegram, PM2, build scripts merged to main | — |
-| Orchestrator | Opus | ACTIVE | D+C merged, A+B pending | — |
+| Orchestrator | Opus | ACTIVE | All Phase 2 merged — paper trading setup next | — |
 
 ## Deployed Contracts
 
@@ -86,19 +86,19 @@
 
 ## Phase 2: Execution Pipeline
 
-> Status: IN PROGRESS — D+C merged to main, A+B pending
+> Status: COMPLETE — all agent work merged to main
 
-- [ ] A: ABIs exported to shared/src/abis/ (A-P2-1) — UNBLOCKS Agent B
-- [ ] A: Contracts deployed to Base mainnet (A-P2-2)
-- [ ] A: Post-deployment verification (A-P2-3)
-- [ ] B: swap-simulator.ts + unit tests (B-P2-1)
-- [ ] B: route-finder.ts direct + triangular (B-P2-2)
-- [ ] B: profitability.ts (B-P2-3)
-- [ ] B: tx-builder.ts (B-P2-4)
-- [ ] B: tx-submitter.ts (B-P2-5)
-- [ ] B: gas-estimator.ts (B-P2-6)
-- [ ] B: index.ts with --paper mode (B-P2-7)
-- [ ] B: trade-logger.ts (B-P2-8)
+- [x] A: ABIs exported to shared/src/abis/ (A-P2-1)
+- [ ] A: Contracts deployed to Base mainnet (A-P2-2) — BLOCKED on env vars
+- [ ] A: Post-deployment verification (A-P2-3) — BLOCKED on deploy
+- [x] B: swap-simulator.ts + unit tests 4/4 pass (B-P2-1)
+- [x] B: route-finder.ts direct + triangular (B-P2-2)
+- [x] B: profitability.ts (B-P2-3)
+- [x] B: tx-builder.ts (B-P2-4)
+- [x] B: tx-submitter.ts (B-P2-5)
+- [x] B: gas-estimator.ts + nonce-manager.ts (B-P2-6)
+- [x] B: index.ts with --paper mode (B-P2-7)
+- [x] B: trade-logger.ts (B-P2-8)
 - [x] C: pool-factory-monitor.ts + liquidity-filter.ts (shipped in Phase 1)
 - [x] C: DB indexes for KPI queries (C-P2-1)
 - [x] C: Wire notifications to Telegram (C-P2-2)
@@ -118,6 +118,9 @@
 [2026-03-17 09:10 UTC] Orchestrator: Phase 2 guide files created (docs/codex.md, gemini.md, sonnet.md, opus.md)
 [2026-03-17 09:15 UTC] Agent D+C: Phase 2 work shipped — telegram enhanced, PM2 hardened, DB indexes, lifecycle wiring, paper awareness
 [2026-03-17 09:20 UTC] Orchestrator: merged agent-d/integration to main (commit 9635b1a). D+C Phase 2 complete.
+[2026-03-17 13:55 UTC] Agent A: exported FlashArbExecutor ABI to shared barrel; Base deploy blocked pending env vars
+[2026-03-17 13:55 UTC] Agent B: shipped Phase 2 scanner pipeline — swap simulator/tests, route finder, profitability, gas/nonce/tx pipeline, trade logger, paper-mode entry point
+[2026-03-17 14:10 UTC] Orchestrator: merged codex/agent-ab-phase2 to main. All Phase 2 code complete. Paper trading next.
 ```
 
 ---
@@ -202,8 +205,14 @@
 [2026-03-17] DECISION: Agent D enhances Agent C's telegram-bot.ts scaffold (not separate bot) — RESOLVED
 [2026-03-17] DECISION: PM2 starts scanners in --paper mode by default for safety — ACTIVE
 [2026-03-17] DECISION: Agent B can proceed without ABI (soft dep) — extract from contract source as fallback — ACTIVE
+[2026-03-17] DECISION: Scanner execution imports compiled FlashArbExecutor ABI from shared; local fallback ABI for raw API key only — ACTIVE
 [2026-03-17] ISSUE: Gemini reverted main + agent-d/integration branches during Phase 2. Recovered via dangling commit 9635b1a. — RESOLVED
+[2026-03-17] ISSUE: Base deployment blocked — FLASH_API_KEY, BASE_RPC_URL, DEPLOYER_PRIVATE_KEY not set — OPEN
 [2026-03-17] NOTE: Must use Node <=24 for better-sqlite3 native compilation — ACTIVE
+[2026-03-17] NOTE: V3 swap simulator uses spot-price approximation (no tick traversal) — acceptable for paper, needs upgrade for live — TRACKED
+[2026-03-17] NOTE: tx-builder passes minProfit: 0n — must be fixed before live trading — TRACKED
+[2026-03-17] NOTE: ETH_PRICE_USD hardcoded at $3000 in 3 scanner files — should centralize — TRACKED
+[2026-03-17] NOTE: Architecture: PoolMonitor -> PriceRegistry -> RouteFinder/Profitability -> TxBuilder/TxSubmitter -> TradeLogger/shared DB
 ```
 
 ---
@@ -218,6 +227,12 @@
 | docs/AGENT_B_ASSIGNMENT.md | Codex scanner tasks |
 | docs/AGENT_C_ASSIGNMENT.md | Gemini ops agent tasks |
 | docs/AGENT_D_ASSIGNMENT.md | Sonnet integration tasks |
+| docs/codex.md | Codex Phase 2 guide |
+| docs/gemini.md | Gemini Phase 2 guide |
+| docs/sonnet.md | Sonnet Phase 2 guide |
+| docs/opus.md | Opus Phase 2 guide |
 | contracts/src/FlashArbExecutor.sol | Original contract (source of truth) |
+| shared/src/abis/FlashArbExecutor.json | Compiled ABI (exported by Agent A) |
 | infra/.env.example | All environment variables |
 | infra/pm2.config.js | Production process config |
+| infra/validate-env.ts | Environment variable validator |

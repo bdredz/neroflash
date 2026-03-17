@@ -182,3 +182,13 @@ export function getDexesForChain(chainId: number): DexConfig[] {
 export function getActiveDexesForChain(chainId: number): DexConfig[] {
   return getDexesForChain(chainId).filter((dex) => dex.isConfigured);
 }
+
+export function getDexConfigByName(name: string): DexConfig {
+  const config = DEXES.find((dex) => dex.name === name);
+
+  if (!config) {
+    throw new Error(`Unsupported dex: ${name}`);
+  }
+
+  return config;
+}

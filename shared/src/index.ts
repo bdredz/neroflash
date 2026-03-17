@@ -2,4 +2,4 @@
 export * from './types';
 export * from './constants';
 export * from './db';
-// Uncomment when Agent A ships ABI: export { default as FlashArbExecutorABI } from './abis/FlashArbExecutor.json';
+export { default as FlashArbExecutorABI } from './abis/FlashArbExecutor.json';

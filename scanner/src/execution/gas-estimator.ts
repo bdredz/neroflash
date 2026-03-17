@@ -1,0 +1,43 @@
+import { createPublicClient, formatEther, http, parseGwei } from "viem";
+import type { ChainConfig, GasEstimate } from "neroflash-shared";
+
+const ETH_PRICE_USD = 3_000;
+
+function getGasLimit(stepCount: number): number {
+  if (stepCount <= 2) {
+    return 300_000;
+  }
+
+  if (stepCount === 3) {
+    return 450_000;
+  }
+
+  return 600_000;
+}
+
+function getFallbackGasPrice(): bigint {
+  return parseGwei(process.env.DEFAULT_GAS_PRICE_GWEI ?? "0.05");
+}
+
+export async function estimateGas(
+  chain: ChainConfig,
+  stepCount: number
+): Promise<GasEstimate> {
+  try {
+    const publicClient = createPublicClient({
+      transport: http(chain.httpRpc)
+    });
+    const gasPriceWei = await publicClient
+      .getGasPrice()
+      .catch(() => getFallbackGasPrice());
+    const gasLimit = getGasLimit(stepCount);
+    const gasCostUsd =
+      Number(formatEther(gasPriceWei * BigInt(gasLimit))) * ETH_PRICE_USD;
+
+    return { gasPriceWei, gasLimit, gasCostUsd };
+  } catch (error) {
+    throw new Error(
+      error instanceof Error ? error.message : "Unknown gas estimation error"
+    );
+  }
+}
