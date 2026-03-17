@@ -26,9 +26,9 @@
 |-------|-------|--------|-------------|------------|
 | A | Codex | PHASE 1 COMPLETE | Merged to main | — |
 | B | Codex | PHASE 1 COMPLETE | Merged to main | — |
-| C | Gemini | PHASE 1 COMPLETE | Merge pending orchestrator | — |
+| C | Gemini | PHASE 1 COMPLETE | Merged to main | — |
 | D | Sonnet | PHASE 1 COMPLETE | Merged to main | — |
-| Orchestrator | Opus | ACTIVE | Reviewing Agent C | — |
+| Orchestrator | Opus | ACTIVE | Phase 1 complete, preparing Phase 2 | — |
 
 ## Deployed Contracts
 
@@ -51,7 +51,7 @@
 
 ## Phase 1: Foundation
 
-> Status: IN PROGRESS
+> Status: COMPLETE
 
 - [x] D: shared/src/types.ts shipped
 - [x] D: shared/src/db.ts shipped
@@ -63,7 +63,7 @@
 - [x] B: pool-monitor.ts + price-registry.ts
 - [x] C: agent/package.json + tsconfig.json
 - [x] C: kpi/engine.ts + pair-lifecycle.ts
-- [ ] Orchestrator: all branches merged to main, no conflicts
+- [x] Orchestrator: all branches merged to main, no conflicts
 
 ### Log
 
@@ -78,6 +78,8 @@
 [2026-03-17 08:24 UTC] Agent C: shipped agent scaffold, kpi/engine.ts, pair-lifecycle.ts.
 [2026-03-17 08:25 UTC] Agent B: shipped scanner Phase 1 (B1-B5) — configs, pool-monitor, price-registry
 [2026-03-17 08:30 UTC] Orchestrator: merged agent-b/scanner to main (commit 2edf7ed). All B1-B5 verified.
+[2026-03-17 08:35 UTC] Orchestrator: merged agent-c/ops-agent to main (commit 70a6d22). C shipped C1-C11 (beyond Phase 1 scope).
+[2026-03-17 08:35 UTC] Orchestrator: PHASE 1 COMPLETE. All 4 agents merged to main, no conflicts.
 ```
 
 ---
