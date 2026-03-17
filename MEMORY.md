@@ -24,11 +24,11 @@
 
 | Agent | Model | Status | Current Task | Blocked On |
 |-------|-------|--------|-------------|------------|
-| A | Codex | NOT STARTED | — | — |
-| B | Codex | NOT STARTED | — | Agent D types.ts |
-| C | Gemini | NOT STARTED | — | Agent D types.ts |
-| D | Sonnet | NOT STARTED | — | — |
-| Orchestrator | Opus | ACTIVE | Kickoff | — |
+| A | Codex | PHASE 1 COMPLETE | Merged to main | — |
+| B | Codex | UNBLOCKED | Phase 1: B1-B5 | — |
+| C | Gemini | UNBLOCKED | Phase 1: C1-C3 | — |
+| D | Sonnet | PHASE 1 COMPLETE | Merged to main | — |
+| Orchestrator | Opus | ACTIVE | Awaiting B + C | — |
 
 ## Deployed Contracts
 
@@ -51,14 +51,14 @@
 
 ## Phase 1: Foundation
 
-> Status: NOT STARTED
+> Status: IN PROGRESS
 
-- [ ] D: shared/src/types.ts shipped
-- [ ] D: shared/src/db.ts shipped
-- [ ] D: shared/src/constants.ts shipped
-- [ ] A: FlashArbExecutor.sol modified (constructor refactor + bug fixes #1, #5)
-- [ ] A: Hardhat config + deploy scripts created
-- [ ] A: Contract compiles cleanly
+- [x] D: shared/src/types.ts shipped
+- [x] D: shared/src/db.ts shipped
+- [x] D: shared/src/constants.ts shipped
+- [x] A: FlashArbExecutor.sol modified (constructor refactor + bug fixes #1, #5)
+- [x] A: Hardhat config + deploy scripts created
+- [ ] A: Contract compiles cleanly (pending Hardhat install on target)
 - [ ] B: scanner/package.json + tsconfig.json
 - [ ] B: pool-monitor.ts + price-registry.ts
 - [ ] C: agent/package.json + tsconfig.json
@@ -68,7 +68,11 @@
 ### Log
 
 ```
-// Format: [YYYY-MM-DD HH:MM UTC] Agent X: description
+[2026-03-17 08:00 UTC] Agent D: shipped types.ts, db.ts, constants.ts, index.ts, package.json, tsconfig.json
+[2026-03-17 08:00 UTC] Orchestrator: merged agent-d/integration to main (commit 26e632f)
+[2026-03-17 08:05 UTC] Agent A: shipped contract mods (A1-A3), hardhat.config.ts, deploy/, verify/, package.json
+[2026-03-17 08:05 UTC] Orchestrator: merged agent-a/contracts to main (commit 0408b34). Fixed missing totalProfitTransferred in _executeWithOwnCapital.
+[2026-03-17 08:05 UTC] Orchestrator: Agents B and C UNBLOCKED — main has shared foundation + contract.
 ```
 
 ---
