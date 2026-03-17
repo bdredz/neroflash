@@ -5,17 +5,17 @@
   "description": "Multi-chain flash loan arbitrage system",
   "workspaces": ["shared", "scanner", "agent", "contracts"],
   "scripts": {
-    "build": "npm run build --workspaces",
-    "build:shared": "npm run build -w shared",
-    "build:scanner": "npm run build -w scanner",
-    "build:agent": "npm run build -w agent",
+    "build": "npm run build:shared && npm run build:scanner && npm run build:agent",
+    "build:shared": "cd shared && npx tsc",
+    "build:scanner": "cd scanner && npx tsc",
+    "build:agent": "cd agent && npx tsc",
     "start:base": "node scanner/dist/index.js --chain base",
     "start:arb": "node scanner/dist/index.js --chain arbitrum",
     "start:zksync": "node scanner/dist/index.js --chain zksync",
     "start:agent": "node agent/dist/index.js",
     "paper:base": "node scanner/dist/index.js --chain base --paper",
-    "pm2:start": "pm2 start infra/pm2.config.js",
-    "pm2:stop": "pm2 stop all",
-    "pm2:logs": "pm2 logs"
+    "start:paper": "pm2 start infra/pm2.config.js",
+    "stop": "pm2 stop all",
+    "logs": "pm2 logs"
   }
 }

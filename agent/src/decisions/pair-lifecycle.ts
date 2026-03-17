@@ -7,9 +7,11 @@ import {
   Pair,
   PairKPIs,
   AgentDecision,
-  Notification
+  Notification,
+  getSystemState
 } from 'neroflash-shared';
 import { calculatePairKPIs } from '../kpi/engine';
+import { sendTelegramMessage } from '../interface/telegram-bot';
 
 function emitNotification(notification: Notification) {
   // To be implemented or handled by telegram bot
@@ -17,6 +19,12 @@ function emitNotification(notification: Notification) {
 }
 
 export function evaluatePairLifecycle() {
+  const isPaused = getSystemState('system_paused') === 'true';
+  if (isPaused) {
+    console.log('System paused — skipping pair lifecycle evaluation');
+    return;
+  }
+
   const db = getDb();
   const allPairs = db.prepare('SELECT * FROM pairs WHERE status != ?').all('archived') as Pair[];
   const now = Math.floor(Date.now() / 1000);
@@ -84,6 +92,8 @@ export function evaluatePairLifecycle() {
         newValue: newStatus
       };
       insertAgentDecision(decision);
+
+      sendTelegramMessage(`Pair #${pair.id} [${pair.chain}]: ${pair.status} → ${newStatus}\nWR: ${(kpis.winRate48h*100).toFixed(1)}% | EV: $${kpis.expectedValue48h.toFixed(2)} | Reps: ${kpis.totalReps}`);
 
       emitNotification({
         type: 'alert',

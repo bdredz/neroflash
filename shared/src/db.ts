@@ -125,6 +125,11 @@ function createSchema(): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE INDEX IF NOT EXISTS idx_trades_pair_timestamp ON trades(pair_id, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_trades_chain_timestamp ON trades(chain, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
+    CREATE INDEX IF NOT EXISTS idx_pairs_status ON pairs(status);
   `);
 }
 

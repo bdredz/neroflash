@@ -16,15 +16,7 @@ export function calculatePairKPIs(pairId: number): PairKPIs {
     WHERE pair_id = ? AND timestamp >= ? AND status != 'paper'
   `).get(pairId, fortyEightHoursAgo) as { attempts: number; wins: number; avgProfitPerWin: number | null; avgGasCost: number | null };
 
-  // all time reps
-  const totalRepsObj = db.prepare(`
-    SELECT COUNT(*) as total FROM trades WHERE pair_id = ? AND status != 'paper'
-  `).get(pairId) as { total: number };
-
-  // live reps (assuming from promoted_at, but we can just use status 'success', 'reverted', 'failed' excluding paper?)
-  // ACTUALLY trades have status = 'paper' for paper trades. Live trades have status in ('success', 'reverted', 'failed').
-  // Wait, so totalReps includes paper? The spec says "Paper->Live: reps>=50". So Paper reps are just attempts with 'paper' status?
-  // Let's count all for totalReps.
+  // Paper trades (status='paper') SHOULD count toward totalReps for pair promotion decisions.
   const allRepsObj = db.prepare(`
     SELECT 
       COUNT(*) as totalReps,
@@ -110,7 +102,7 @@ export function calculateSystemKPIs(): SystemKPIs {
   const twentyFourHoursAgo = now - 24 * 3600;
   const thirtyDaysAgo = now - 30 * 24 * 3600;
 
-  // 24h stats
+  // 24h stats (paper trades are filtered out as they don't affect P&L)
   const stats24h = db.prepare(`
     SELECT 
       SUM(CASE WHEN status = 'success' THEN actual_pnl - flash_fee ELSE 0 END) - SUM(gas_cost) as dailyNetPnl,

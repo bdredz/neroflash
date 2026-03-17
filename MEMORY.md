@@ -94,6 +94,10 @@
 - [ ] B: route-finder.ts (direct + triangular)
 - [ ] B: tx-builder.ts + tx-submitter.ts + gas-estimator.ts
 - [x] C: pool-factory-monitor.ts + liquidity-filter.ts
+- [x] C-P2-1: Add DB Indexes for KPI Query Performance
+- [x] C-P2-2: Wire Notifications to Telegram
+- [x] C-P2-3: Paper Trade Awareness in KPI Engine
+- [x] C-P2-4: System Pause Check in Pair Lifecycle
 - [ ] D: telegram-bot.ts + PM2 config finalized
 - [ ] Orchestrator: end-to-end paper trade test on Base passes
 
@@ -101,6 +105,7 @@
 
 ```
 [2026-03-17 08:24 UTC] Agent C: shipped pool-factory-monitor.ts, liquidity-filter.ts, telegram-bot.ts, audit-log.ts, index.ts
+[2026-03-17 09:15 UTC] Agent C: Phase 2 quality fixes — DB indexes, telegram wiring, paper awareness, pause check
 ```
 
 ---
