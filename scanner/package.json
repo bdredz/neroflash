@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "pretypecheck": "npm --prefix ../shared run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/core/swap-simulator.test.js",
     "clean": "rm -rf dist"
   },
   "dependencies": {

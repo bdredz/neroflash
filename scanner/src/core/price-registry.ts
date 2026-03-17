@@ -50,6 +50,17 @@ export class PriceRegistry {
       .filter((pool): pool is PoolState => pool !== undefined);
   }
 
+  getAllPools(chain?: string): PoolState[] {
+    const pools = [...this.pools.values()];
+
+    if (!chain) {
+      return pools;
+    }
+
+    const normalizedChain = normalizeKey(chain);
+    return pools.filter((pool) => normalizeKey(pool.chain) === normalizedChain);
+  }
+
   removePool(poolAddress: string): boolean {
     const poolKey = normalizeKey(poolAddress);
     const pool = this.pools.get(poolKey);

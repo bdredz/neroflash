@@ -86,13 +86,14 @@
 
 ## Phase 2: Execution Pipeline
 
-> Status: NOT STARTED
+> Status: IN PROGRESS
 
 - [ ] A: Contracts deployed to Base (testnet or mainnet)
-- [ ] A: ABIs exported to shared/src/abis/
-- [ ] B: swap-simulator.ts (V2 + V3 single-tick, unit tests pass)
-- [ ] B: route-finder.ts (direct + triangular)
-- [ ] B: tx-builder.ts + tx-submitter.ts + gas-estimator.ts
+- [x] A: ABIs exported to shared/src/abis/
+- [x] B: swap-simulator.ts (V2 + V3 single-tick, unit tests pass)
+- [x] B: route-finder.ts (direct + triangular)
+- [x] B: tx-builder.ts + tx-submitter.ts + gas-estimator.ts
+- [x] B: profitability.ts + trade-logger.ts + paper mode entrypoint
 - [x] C: pool-factory-monitor.ts + liquidity-filter.ts
 - [x] C-P2-1: Add DB Indexes for KPI Query Performance
 - [x] C-P2-2: Wire Notifications to Telegram
@@ -106,6 +107,8 @@
 ```
 [2026-03-17 08:24 UTC] Agent C: shipped pool-factory-monitor.ts, liquidity-filter.ts, telegram-bot.ts, audit-log.ts, index.ts
 [2026-03-17 09:15 UTC] Agent C: Phase 2 quality fixes — DB indexes, telegram wiring, paper awareness, pause check
+[2026-03-17 13:55 UTC] Agent A: exported FlashArbExecutor ABI to shared barrel; Base deploy blocked pending FLASH_API_KEY, BASE_RPC_URL, DEPLOYER_PRIVATE_KEY
+[2026-03-17 13:55 UTC] Agent B: shipped Phase 2 scanner pipeline — swap simulator/tests, route finder, profitability, gas/nonce/tx pipeline, trade logger, paper-mode entry point
 ```
 
 ---
@@ -188,6 +191,9 @@
 ```
 // Track blockers, architectural decisions, and deferred items here
 // Format: [YYYY-MM-DD] ISSUE/DECISION: description — STATUS
+[2026-03-17] ISSUE: Base deployment and verification remain blocked until FLASH_API_KEY, BASE_RPC_URL, and DEPLOYER_PRIVATE_KEY are provided — OPEN
+[2026-03-17] DECISION: Scanner execution now imports the compiled FlashArbExecutor ABI from shared; local fallback ABI remains only for raw API key handling — ACTIVE
+[2026-03-17] Architecture Map: PoolMonitor -> PriceRegistry -> RouteFinder/Profitability -> TxBuilder/TxSubmitter -> TradeLogger/shared DB
 ```
 
 ---
