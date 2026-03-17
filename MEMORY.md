@@ -58,7 +58,7 @@
 - [x] D: shared/src/constants.ts shipped
 - [x] A: FlashArbExecutor.sol modified (constructor refactor + bug fixes #1, #5)
 - [x] A: Hardhat config + deploy scripts created
-- [ ] A: Contract compiles cleanly (pending Hardhat install on target)
+- [x] A: Contract compiles cleanly (ethers dep added, lockfile shipped)
 - [ ] B: scanner/package.json + tsconfig.json
 - [ ] B: pool-monitor.ts + price-registry.ts
 - [ ] C: agent/package.json + tsconfig.json
@@ -73,6 +73,8 @@
 [2026-03-17 08:05 UTC] Agent A: shipped contract mods (A1-A3), hardhat.config.ts, deploy/, verify/, package.json
 [2026-03-17 08:05 UTC] Orchestrator: merged agent-a/contracts to main (commit 0408b34). Fixed missing totalProfitTransferred in _executeWithOwnCapital.
 [2026-03-17 08:05 UTC] Orchestrator: Agents B and C UNBLOCKED — main has shared foundation + contract.
+[2026-03-17 08:15 UTC] Agent A: added ethers ^6.15.0 dep + pnpm lockfile (Codex completion)
+[2026-03-17 08:15 UTC] Orchestrator: merged agent-a/contracts to main (commit b2e6cd0). Agent A Phase 1 fully complete.
 ```
 
 ---
