@@ -25,10 +25,10 @@
 | Agent | Model | Status | Current Task | Blocked On |
 |-------|-------|--------|-------------|------------|
 | A | Codex | PHASE 1 COMPLETE | Merged to main | — |
-| B | Codex | UNBLOCKED | Phase 1: B1-B5 | — |
-| C | Gemini | UNBLOCKED | Phase 1: C1-C3 | — |
+| B | Codex | PHASE 1 COMPLETE | Merged to main | — |
+| C | Gemini | PHASE 1 COMPLETE | Merge pending orchestrator | — |
 | D | Sonnet | PHASE 1 COMPLETE | Merged to main | — |
-| Orchestrator | Opus | ACTIVE | Awaiting B + C | — |
+| Orchestrator | Opus | ACTIVE | Reviewing Agent C | — |
 
 ## Deployed Contracts
 
@@ -59,10 +59,10 @@
 - [x] A: FlashArbExecutor.sol modified (constructor refactor + bug fixes #1, #5)
 - [x] A: Hardhat config + deploy scripts created
 - [x] A: Contract compiles cleanly (ethers dep added, lockfile shipped)
-- [ ] B: scanner/package.json + tsconfig.json
-- [ ] B: pool-monitor.ts + price-registry.ts
-- [ ] C: agent/package.json + tsconfig.json
-- [ ] C: kpi/engine.ts + pair-lifecycle.ts
+- [x] B: scanner/package.json + tsconfig.json
+- [x] B: pool-monitor.ts + price-registry.ts
+- [x] C: agent/package.json + tsconfig.json
+- [x] C: kpi/engine.ts + pair-lifecycle.ts
 - [ ] Orchestrator: all branches merged to main, no conflicts
 
 ### Log
@@ -75,6 +75,9 @@
 [2026-03-17 08:05 UTC] Orchestrator: Agents B and C UNBLOCKED — main has shared foundation + contract.
 [2026-03-17 08:15 UTC] Agent A: added ethers ^6.15.0 dep + pnpm lockfile (Codex completion)
 [2026-03-17 08:15 UTC] Orchestrator: merged agent-a/contracts to main (commit b2e6cd0). Agent A Phase 1 fully complete.
+[2026-03-17 08:24 UTC] Agent C: shipped agent scaffold, kpi/engine.ts, pair-lifecycle.ts.
+[2026-03-17 08:25 UTC] Agent B: shipped scanner Phase 1 (B1-B5) — configs, pool-monitor, price-registry
+[2026-03-17 08:30 UTC] Orchestrator: merged agent-b/scanner to main (commit 2edf7ed). All B1-B5 verified.
 ```
 
 ---
@@ -88,13 +91,14 @@
 - [ ] B: swap-simulator.ts (V2 + V3 single-tick, unit tests pass)
 - [ ] B: route-finder.ts (direct + triangular)
 - [ ] B: tx-builder.ts + tx-submitter.ts + gas-estimator.ts
-- [ ] C: pool-factory-monitor.ts + liquidity-filter.ts
+- [x] C: pool-factory-monitor.ts + liquidity-filter.ts
 - [ ] D: telegram-bot.ts + PM2 config finalized
 - [ ] Orchestrator: end-to-end paper trade test on Base passes
 
 ### Log
 
 ```
+[2026-03-17 08:24 UTC] Agent C: shipped pool-factory-monitor.ts, liquidity-filter.ts, telegram-bot.ts, audit-log.ts, index.ts
 ```
 
 ---
@@ -105,7 +109,7 @@
 
 - [ ] A: Deployed to Arbitrum and ZKsync
 - [ ] B: Chain-specific pool configs for Arb + ZKsync
-- [ ] C: parameter-optimizer.ts + anomaly-detector.ts + chain-allocator.ts
+- [x] C: parameter-optimizer.ts + anomaly-detector.ts + chain-allocator.ts
 - [ ] D: Telegram alerts wired to agent decisions
 - [ ] Orchestrator: first live trade on Base confirmed
 - [ ] Orchestrator: deployed to VPS
@@ -113,6 +117,7 @@
 ### Log
 
 ```
+[2026-03-17 08:24 UTC] Agent C: shipped parameter-optimizer.ts, anomaly-detector.ts, chain-allocator.ts
 ```
 
 ---
