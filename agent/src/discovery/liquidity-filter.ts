@@ -37,9 +37,9 @@ async function estimateTvl(chain: string, poolAddr: string, t0: string, t1: stri
     // Check WETH balance as proxy
     let bal = 0n;
     if (t0 === KNOWN_TOKENS_BASE[0]) {
-      bal = await client.readContract({ address: t0 as \`0x\${string}\`, abi: erc20Abi, functionName: 'balanceOf', args: [poolAddr as \`0x\${string}\`] });
+      bal = await client.readContract({ address: t0 as `0x${string}`, abi: erc20Abi, functionName: 'balanceOf', args: [poolAddr as `0x${string}`] });
     } else if (t1 === KNOWN_TOKENS_BASE[0]) {
-      bal = await client.readContract({ address: t1 as \`0x\${string}\`, abi: erc20Abi, functionName: 'balanceOf', args: [poolAddr as \`0x\${string}\`] });
+      bal = await client.readContract({ address: t1 as `0x${string}`, abi: erc20Abi, functionName: 'balanceOf', args: [poolAddr as `0x${string}`] });
     }
     
     // Convert wei to ether roughly * 3000 (ETH price)

@@ -31,7 +31,8 @@ export async function startFactoryMonitors() {
     event: PAIR_CREATED_EVENT,
     onLogs: async logs => {
       for (const log of logs) {
-        const { token0, token1, pair } = log.args;
+        const args = log.args as { token0?: string; token1?: string; pair?: string };
+        const { token0, token1, pair } = args;
         if (!token0 || !token1 || !pair) continue;
         await processNewPool('base', 'v2', token0, token1, pair);
       }
@@ -44,7 +45,8 @@ export async function startFactoryMonitors() {
     event: POOL_CREATED_EVENT,
     onLogs: async logs => {
       for (const log of logs) {
-        const { token0, token1, pool } = log.args;
+        const args = log.args as { token0?: string; token1?: string; pool?: string };
+        const { token0, token1, pool } = args;
         if (!token0 || !token1 || !pool) continue;
         await processNewPool('base', 'v3', token0, token1, pool);
       }
