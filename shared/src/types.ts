@@ -1,0 +1,244 @@
+// ============================================================
+// NeroFlash Shared Types — Single source of truth for all agents
+// ============================================================
+
+// --- Chain & DEX Configuration ---
+
+export interface ChainConfig {
+  name: string;
+  chainId: number;
+  wsRpc: string;
+  httpRpc: string;
+  contractAddress: string;
+  weth: string;
+  usdc: string;
+  blockTimeMs: number;
+  avgGasCostUsd: number;
+  flashLoanFeeBps: number;
+}
+
+export interface DexConfig {
+  name: string;
+  type: 'v2' | 'v3' | 'slipstream' | 'syncswap' | 'camelot' | 'traderjoe';
+  routerAddress: string;
+  factoryAddress: string;
+  /** Maps to contract constants: 0=V2, 1=V3Single, 2=V3Multi, 3=Balancer, 4=Curve */
+  dexTypeId: number;
+  defaultFeeBps: number;
+  chainId: number;
+}
+
+export interface TokenConfig {
+  symbol: string;
+  address: string;
+  decimals: number;
+  chainId: number;
+}
+
+// --- Pool State (Scanner) ---
+
+export interface PoolState {
+  poolAddress: string;
+  chain: string;
+  dex: string;
+  dexType: 'v2' | 'v3';
+  token0: string;
+  token1: string;
+  // V2 fields
+  reserve0?: bigint;
+  reserve1?: bigint;
+  // V3 fields
+  sqrtPriceX96?: bigint;
+  tick?: number;
+  liquidity?: bigint;
+  feeBps: number;
+  lastUpdated: number;
+}
+
+// --- Swap & Route Types (matching contract structs) ---
+
+export interface SwapStep {
+  dexType: number;
+  router: string;
+  tokenIn: string;
+  tokenOut: string;
+  fee: number;
+  amountOutMin: bigint;
+  extraData: string; // hex-encoded bytes
+}
+
+export interface ArbParams {
+  baseToken: string;
+  amountIn: bigint;
+  steps: SwapStep[];
+  minProfit: bigint;
+  deadline: bigint;
+  useFlashLoan: boolean;
+  revertOnFailure: boolean;
+}
+
+export type RouteType = 'direct' | 'triangular' | 'cross-dex-type' | 'stablecoin-micro';
+
+export interface Route {
+  type: RouteType;
+  steps: SwapStep[];
+  inputToken: string;
+  inputAmount: bigint;
+  expectedOutput: bigint;
+  expectedProfitUsd: number;
+  netProfitUsd: number;
+  pairId?: number;
+}
+
+// --- Trade (DB row) ---
+
+export interface Trade {
+  id?: number;
+  chain: string;
+  timestamp: number;
+  pairId: number;
+  routeType: RouteType;
+  flashAmount: string; // stored as string for bigint serialization
+  expectedPnl: number;
+  actualPnl: number;
+  gasCost: number;
+  flashFee: number;
+  txHash: string;
+  status: 'success' | 'reverted' | 'failed' | 'paper';
+  detectionMs: number;
+  executionMs: number;
+  blockNumber: number;
+}
+
+// --- Pair Lifecycle ---
+
+export type PairStatus = 'discovered' | 'paper' | 'live' | 'optimized' | 'degraded' | 'archived';
+
+export interface Pair {
+  id?: number;
+  chain: string;
+  dexA: string;
+  dexB: string;
+  tokenIn: string;
+  tokenOut: string;
+  poolAAddr: string;
+  poolBAddr: string;
+  status: PairStatus;
+  tvlUsd: number;
+  winRate48h: number;
+  ev48h: number;
+  totalReps: number;
+  liveReps: number;
+  flashSize: number;
+  lastTrade: number | null;
+  createdAt: number;
+  promotedAt: number | null;
+  archivedAt: number | null;
+}
+
+// --- Agent Decisions ---
+
+export interface AgentDecision {
+  id?: number;
+  timestamp: number;
+  decision: string;
+  pairId: number | null;
+  chain: string;
+  reasoning: string; // JSON string of KPI snapshot
+  oldValue: string;
+  newValue: string;
+}
+
+// --- Daily Summary ---
+
+export interface DailySummary {
+  date: string; // YYYY-MM-DD
+  totalWins: number;
+  totalAttempts: number;
+  grossProfit: number;
+  gasSpent: number;
+  flashFees: number;
+  netProfit: number;
+  activePairs: number;
+  pairsPromoted: number;
+  pairsArchived: number;
+}
+
+// --- KPI Types ---
+
+export interface PairKPIs {
+  pairId: number;
+  winRate48h: number;
+  expectedValue48h: number;
+  avgProfitPerWin: number;
+  avgGasCost: number;
+  totalReps: number;
+  liveReps: number;
+}
+
+export interface ChainKPIs {
+  chain: string;
+  winsPerDay7d: number;
+  avgProfit7d: number;
+  performanceScore: number;
+  gasEfficiency: number;
+}
+
+export interface SystemKPIs {
+  dailyNetPnl: number;
+  hourlyThroughput: number;
+  activePairs: number;
+  conversionRate30d: number;
+  consecutiveNegDays: number;
+}
+
+// --- Operations Agent Types ---
+
+export interface Anomaly {
+  type: 'pnl-streak' | 'gas-spike' | 'zscore-deviation';
+  severity: 'warning' | 'critical';
+  chain: string;
+  details: string;
+  detectedAt: number;
+}
+
+export interface ChainAllocation {
+  chain: string;
+  priority: number; // 0-1
+  maxConcurrentPairs: number;
+}
+
+export interface SystemState {
+  key: string;
+  value: string;
+}
+
+// --- Notification Types ---
+
+export interface Notification {
+  type: 'alert' | 'approval' | 'summary' | 'anomaly';
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  message: string;
+  timestamp: number;
+  requiresApproval: boolean;
+  data?: Record<string, unknown>;
+}
+
+// --- Gas Estimation ---
+
+export interface GasEstimate {
+  gasPriceWei: bigint;
+  gasLimit: number;
+  gasCostUsd: number;
+}
+
+// --- Profitability ---
+
+export interface ProfitabilityResult {
+  grossProfit: bigint;
+  flashFee: bigint;
+  gasCostWei: bigint;
+  netProfitUsd: number;
+  profitable: boolean;
+}
