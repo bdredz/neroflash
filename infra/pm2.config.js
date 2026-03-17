@@ -1,0 +1,47 @@
+module.exports = {
+  apps: [
+    {
+      name: 'base-scanner',
+      script: './scanner/dist/index.js',
+      args: '--chain base',
+      env: { NODE_ENV: 'production', CHAIN: 'base' },
+      max_memory_restart: '500M',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss',
+      error_file: './logs/base-scanner-error.log',
+      out_file: './logs/base-scanner-out.log',
+      merge_logs: true,
+    },
+    {
+      name: 'arbitrum-scanner',
+      script: './scanner/dist/index.js',
+      args: '--chain arbitrum',
+      env: { NODE_ENV: 'production', CHAIN: 'arbitrum' },
+      max_memory_restart: '500M',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss',
+      error_file: './logs/arb-scanner-error.log',
+      out_file: './logs/arb-scanner-out.log',
+      merge_logs: true,
+    },
+    {
+      name: 'zksync-scanner',
+      script: './scanner/dist/index.js',
+      args: '--chain zksync',
+      env: { NODE_ENV: 'production', CHAIN: 'zksync' },
+      max_memory_restart: '500M',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss',
+      error_file: './logs/zksync-scanner-error.log',
+      out_file: './logs/zksync-scanner-out.log',
+      merge_logs: true,
+    },
+    {
+      name: 'ops-agent',
+      script: './agent/dist/index.js',
+      env: { NODE_ENV: 'production' },
+      max_memory_restart: '300M',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss',
+      error_file: './logs/ops-agent-error.log',
+      out_file: './logs/ops-agent-out.log',
+      merge_logs: true,
+    },
+  ]
+};

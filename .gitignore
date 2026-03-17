@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+*.log
+data/
+deployments/
+contracts/artifacts/
+contracts/cache/
+contracts/typechain-types/
+*.tsbuildinfo

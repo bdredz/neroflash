@@ -1,0 +1,189 @@
+# MEMORY.md — NeroFlash Project State
+
+> This file is the single source of truth for project status. Every agent and the orchestrator reads this before starting work. Update after every task completion with a timestamped entry. Keep entries concise — one line per update, grouped by phase.
+
+---
+
+## Project
+
+- **Name:** NeroFlash
+- **Repo:** neroflash
+- **Type:** Multi-chain flash loan arbitrage system (Base, Arbitrum, ZKsync Era)
+- **Target:** 40 wins/day by week 5-6
+- **Owner:** Nero AI Consulting LLC
+
+## Branch Strategy
+
+- `main` — protected, orchestrator merges only
+- `agent-a/contracts` — Codex: Solidity + Hardhat
+- `agent-b/scanner` — Codex: scanner + execution
+- `agent-c/ops-agent` — Gemini: operations agent + discovery
+- `agent-d/integration` — Sonnet: shared types, DB, infra
+
+## Agent Status
+
+| Agent | Model | Status | Current Task | Blocked On |
+|-------|-------|--------|-------------|------------|
+| A | Codex | NOT STARTED | — | — |
+| B | Codex | NOT STARTED | — | Agent D types.ts |
+| C | Gemini | NOT STARTED | — | Agent D types.ts |
+| D | Sonnet | NOT STARTED | — | — |
+| Orchestrator | Opus | ACTIVE | Kickoff | — |
+
+## Deployed Contracts
+
+| Chain | Address | Verified | Date |
+|-------|---------|----------|------|
+| Base | — | — | — |
+| Arbitrum | — | — | — |
+| ZKsync | — | — | — |
+
+## Live Metrics
+
+| Metric | Value | Updated |
+|--------|-------|---------|
+| Wins/day | 0 | — |
+| Active pairs | 0 | — |
+| Chains live | 0 | — |
+| Daily net P&L | $0 | — |
+
+---
+
+## Phase 1: Foundation
+
+> Status: NOT STARTED
+
+- [ ] D: shared/src/types.ts shipped
+- [ ] D: shared/src/db.ts shipped
+- [ ] D: shared/src/constants.ts shipped
+- [ ] A: FlashArbExecutor.sol modified (constructor refactor + bug fixes #1, #5)
+- [ ] A: Hardhat config + deploy scripts created
+- [ ] A: Contract compiles cleanly
+- [ ] B: scanner/package.json + tsconfig.json
+- [ ] B: pool-monitor.ts + price-registry.ts
+- [ ] C: agent/package.json + tsconfig.json
+- [ ] C: kpi/engine.ts + pair-lifecycle.ts
+- [ ] Orchestrator: all branches merged to main, no conflicts
+
+### Log
+
+```
+// Format: [YYYY-MM-DD HH:MM UTC] Agent X: description
+```
+
+---
+
+## Phase 2: Execution Pipeline
+
+> Status: NOT STARTED
+
+- [ ] A: Contracts deployed to Base (testnet or mainnet)
+- [ ] A: ABIs exported to shared/src/abis/
+- [ ] B: swap-simulator.ts (V2 + V3 single-tick, unit tests pass)
+- [ ] B: route-finder.ts (direct + triangular)
+- [ ] B: tx-builder.ts + tx-submitter.ts + gas-estimator.ts
+- [ ] C: pool-factory-monitor.ts + liquidity-filter.ts
+- [ ] D: telegram-bot.ts + PM2 config finalized
+- [ ] Orchestrator: end-to-end paper trade test on Base passes
+
+### Log
+
+```
+```
+
+---
+
+## Phase 3: Live + Multi-Chain
+
+> Status: NOT STARTED
+
+- [ ] A: Deployed to Arbitrum and ZKsync
+- [ ] B: Chain-specific pool configs for Arb + ZKsync
+- [ ] C: parameter-optimizer.ts + anomaly-detector.ts + chain-allocator.ts
+- [ ] D: Telegram alerts wired to agent decisions
+- [ ] Orchestrator: first live trade on Base confirmed
+- [ ] Orchestrator: deployed to VPS
+
+### Log
+
+```
+```
+
+---
+
+## Phase 4-5: Scale + Optimize
+
+> Status: NOT STARTED
+
+- [ ] All 3 chains live
+- [ ] Auto-discovery running
+- [ ] Paper pairs graduating to live
+- [ ] 3-8 wins/day achieved
+- [ ] 8-12 wins/day achieved
+- [ ] Operations agent running autonomously
+
+### Log
+
+```
+```
+
+---
+
+## Phase 6: Autonomous Scaling (Phase 1 Spec Target)
+
+> Status: NOT STARTED
+
+- [ ] 15-20 wins/day sustained for 7 days
+- [ ] 200+ active pairs across chains
+- [ ] Human involvement at Telegram approvals only
+- [ ] Phase 2 spec decision framework triggered (see docs/PHASE_2_SPEC.md Section 6)
+
+### Log
+
+```
+```
+
+---
+
+## Phase 2 Spec: Scaling to 40 (Future)
+
+> Status: SPEC COMPLETE, NOT STARTED
+> Trigger: sustained 15+ wins/day for 7 consecutive days
+> Spec: docs/PHASE_2_SPEC.md
+
+- [ ] Decision framework evaluated (CEX feed vs multi-tick V3 vs cross-rollup)
+- [ ] Priority feature selected based on Phase 1 data
+- [ ] Feature 1 built and integrated
+- [ ] Feature 2 built and integrated
+- [ ] Feature 3 built and integrated
+- [ ] 40 wins/day sustained
+
+### Log
+
+```
+```
+
+---
+
+## Known Issues / Decisions
+
+```
+// Track blockers, architectural decisions, and deferred items here
+// Format: [YYYY-MM-DD] ISSUE/DECISION: description — STATUS
+```
+
+---
+
+## Key Files Reference
+
+| File | Purpose |
+|------|---------|
+| docs/SPEC.md | Full Phase 1 technical spec |
+| docs/PHASE_2_SPEC.md | Scaling spec (CEX feed, multi-tick V3, cross-rollup) |
+| docs/AGENT_A_ASSIGNMENT.md | Codex contract tasks |
+| docs/AGENT_B_ASSIGNMENT.md | Codex scanner tasks |
+| docs/AGENT_C_ASSIGNMENT.md | Gemini ops agent tasks |
+| docs/AGENT_D_ASSIGNMENT.md | Sonnet integration tasks |
+| contracts/src/FlashArbExecutor.sol | Original contract (source of truth) |
+| infra/.env.example | All environment variables |
+| infra/pm2.config.js | Production process config |
