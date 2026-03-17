@@ -57,8 +57,8 @@ interface IWETH {
 
 contract FlashArbExecutor {
 
-    address public constant WETH      = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
-    address public constant AAVE_POOL = 0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2;
+    address public immutable WETH;
+    address public immutable AAVE_POOL;
 
     uint8 internal constant DEX_UNIV2        = 0;
     uint8 internal constant DEX_UNIV3_SINGLE = 1;
@@ -84,6 +84,7 @@ contract FlashArbExecutor {
     mapping(address => bool) public whitelistedRouters;
     uint256 public totalTrades;
     uint256 public totalProfit;
+    uint256 public totalProfitTransferred;
 
     uint256 public lastTradeTime;
 
@@ -188,9 +189,18 @@ contract FlashArbExecutor {
         _;
     }
 
-    constructor(address[] memory _routers, bytes32 _initialKeyHash) {
+    constructor(
+        address _weth,
+        address _aavePool,
+        address[] memory _routers,
+        bytes32 _initialKeyHash
+    ) {
+        if (_weth == address(0)) revert InvalidParams("Zero WETH");
+        if (_aavePool == address(0)) revert InvalidParams("Zero Aave pool");
         if (_initialKeyHash == bytes32(0)) revert InvalidParams("Zero API key hash");
         owner = msg.sender;
+        WETH = _weth;
+        AAVE_POOL = _aavePool;
         _apiKeyHash = _initialKeyHash;
         dailyLossResetTime = block.timestamp;
 
@@ -259,7 +269,10 @@ contract FlashArbExecutor {
         }
 
         _approveExact(asset, AAVE_POOL, totalDebt);
-        if (profit > 0) _safeTransfer(asset, owner, profit);
+        if (profit > 0) {
+            _safeTransfer(asset, owner, profit);
+            totalProfitTransferred += profit;
+        }
 
         totalTrades++;
         totalProfit += profit;
@@ -296,7 +309,10 @@ contract FlashArbExecutor {
             return;
         }
 
-        if (profit > 0) _safeTransfer(params.baseToken, owner, profit);
+        if (profit > 0) {
+            _safeTransfer(params.baseToken, owner, profit);
+            totalProfitTransferred += profit;
+        }
 
         totalTrades++;
         totalProfit += profit;
@@ -308,7 +324,7 @@ contract FlashArbExecutor {
 
         for (uint256 i; i < params.steps.length; ++i) {
             SwapStep memory step = params.steps[i];
-            uint256 amountOut = _executeSwap(step, currentAmount, params.deadline, i);
+            uint256 amountOut = _executeSwap(step, currentAmount, params.deadline);
             if (amountOut < step.amountOutMin) revert SwapStepFailed(i, "Slippage exceeded");
             emit StepExecuted(i, step.dexType, step.tokenIn, step.tokenOut, currentAmount, amountOut);
             currentAmount = amountOut;
@@ -316,7 +332,9 @@ contract FlashArbExecutor {
     }
 
     function _executeSwap(
-        SwapStep memory step, uint256 amountIn, uint256 deadline, uint256 stepIndex
+        SwapStep memory step,
+        uint256 amountIn,
+        uint256 deadline
     ) internal returns (uint256) {
         if (!whitelistedRouters[step.router]) revert RouterNotWhitelisted(step.router);
         if (step.router == address(this)) revert SelfCallForbidden();
@@ -421,6 +439,7 @@ contract FlashArbExecutor {
         if (params.steps.length == 0)          revert InvalidParams("No steps");
         if (params.steps.length > MAX_STEPS)   revert InvalidParams("Too many steps");
         if (block.timestamp > params.deadline) revert DeadlineExpired();
+        if (params.deadline < block.timestamp + 30) revert InvalidParams("Deadline buffer too short");
 
         if (params.steps[0].tokenIn != params.baseToken)
             revert InvalidParams("First step tokenIn != baseToken");

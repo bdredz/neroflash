@@ -1,0 +1,24 @@
+{
+  "name": "@neroflash/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hardhat workspace for NeroFlash contract deployment",
+  "scripts": {
+    "clean": "hardhat clean",
+    "compile": "hardhat compile",
+    "deploy:base": "hardhat run deploy/deploy.ts --network base",
+    "deploy:arbitrum": "hardhat run deploy/deploy.ts --network arbitrum",
+    "deploy:zksync": "hardhat run deploy/deploy.ts --network zksync",
+    "verify:base": "hardhat run deploy/verify.ts --network base",
+    "verify:arbitrum": "hardhat run deploy/verify.ts --network arbitrum",
+    "verify:zksync": "hardhat run deploy/verify.ts --network zksync"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@types/node": "^20.12.12",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.5"
+  }
+}
