@@ -1,0 +1,94 @@
+import * as dotenv from 'dotenv';
+import path from 'path';
+
+// Load agent/.env (or infra/.env)
+dotenv.config({ path: path.join(__dirname, '../../../infra/.env') });
+
+import { initDatabase, closeDatabase } from 'neroflash-shared';
+import { runUpdateKPIsEngine } from './kpi/engine';
+import { evaluatePairLifecycle } from './decisions/pair-lifecycle';
+import { runParameterOptimizer } from './decisions/parameter-optimizer';
+import { runAnomalyDetector } from './decisions/anomaly-detector';
+import { runChainAllocator } from './decisions/chain-allocator';
+import { startFactoryMonitors } from './discovery/pool-factory-monitor';
+import { initTelegramBot, sendDailySummary } from './interface/telegram-bot';
+
+async function main() {
+  console.log('Starting NeroFlash Operations Agent...');
+  
+  // 1. Initialize DB
+  initDatabase();
+  
+  // 2. Initialize Telegram Bot
+  initTelegramBot();
+  
+  // 3. Start Discovery (Factory Monitors)
+  await startFactoryMonitors();
+
+  // 4. Set interval loops
+  
+  // KPI Engine: 60s interval
+  setInterval(() => {
+    try {
+      runUpdateKPIsEngine();
+    } catch (err) {
+      console.error('Error in KPI Engine:', err);
+    }
+  }, 60 * 1000);
+
+  // Pair Lifecycle: 5min interval
+  setInterval(() => {
+    try {
+      evaluatePairLifecycle();
+    } catch (err) {
+      console.error('Error in Pair Lifecycle:', err);
+    }
+  }, 5 * 60 * 1000);
+
+  // Parameter Optimizer & Chain Allocator: 15min interval
+  setInterval(() => {
+    try {
+      runParameterOptimizer();
+      runChainAllocator();
+    } catch (err) {
+      console.error('Error in Optimizer/Allocator:', err);
+    }
+  }, 15 * 60 * 1000);
+
+  // Anomaly Detector: 60s interval
+  setInterval(() => {
+    try {
+      runAnomalyDetector();
+    } catch (err) {
+      console.error('Error in Anomaly Detector:', err);
+    }
+  }, 60 * 1000);
+
+  // Daily Summary check (8am UTC)
+  // Check every hour if it is 8am server time
+  setInterval(() => {
+    const now = new Date();
+    if (now.getUTCHours() === 8 && now.getUTCMinutes() < 60) {
+      // Just a simple check, avoiding multiple sends is better using DB but keep simple for MVP
+      // We can offset by 1hr to prevent dups if we keep interval 1hr
+      sendDailySummary();
+    }
+  }, 60 * 60 * 1000);
+
+  console.log('All agent loops started.');
+
+  // Graceful shutdown
+  const shutdown = () => {
+    console.log('Shutting down Ops Agent...');
+    closeDatabase();
+    process.exit(0);
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+main().catch(err => {
+  console.error('Fatal agent error:', err);
+  process.exit(1);
+});
