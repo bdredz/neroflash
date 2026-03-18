@@ -1,8 +1,4 @@
-import * as dotenv from 'dotenv';
-import path from 'path';
-
-// Load infra/.env — __dirname is agent/dist, so ../../ reaches project root
-dotenv.config({ path: path.join(__dirname, '../../infra/.env') });
+import 'dotenv/config';
 
 import { initDatabase, closeDatabase, getSystemState, setSystemState } from 'neroflash-shared';
 import logger from './logger';
