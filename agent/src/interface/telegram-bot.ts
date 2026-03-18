@@ -1,4 +1,4 @@
-import { Telegraf } from 'telegraf';
+import { Telegraf, Input } from 'telegraf';
 import {
   getSystemState,
   setSystemState,
@@ -6,9 +6,14 @@ import {
   getDb,
   insertAgentDecision,
   getHeartbeats,
-  updatePairStatus
+  updatePairStatus,
+  getTradesSince
 } from 'neroflash-shared';
+import type { Trade } from 'neroflash-shared';
+import logger from '../logger';
 import { calculateSystemKPIs } from '../kpi/engine';
+
+const log = logger.child({ component: 'telegram-bot' });
 
 function formatUptime(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -32,18 +37,23 @@ export function queueApproval(id: string, action: string, data: any, description
 export function initTelegramBot(): Telegraf {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
-    console.warn('TELEGRAM_BOT_TOKEN not set. Telegram bot disabled.');
+    log.warn('TELEGRAM_BOT_TOKEN not set — Telegram bot disabled. No commands or notifications will work.');
     // return stub bot
     return new Telegraf('stub:token');
   }
 
   const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!chatId) {
+    log.warn('TELEGRAM_CHAT_ID not set — notifications will not be delivered. Set TELEGRAM_CHAT_ID to enable outbound messages.');
+  }
+
   bot = new Telegraf(token);
 
   // Auth middleware
   bot.use(async (ctx, next) => {
     if (ctx.from?.id.toString() !== chatId && ctx.chat?.id.toString() !== chatId) {
-      console.log('Unauthorized access attempt:', ctx.from);
+      log.warn({ fromId: ctx.from?.id, chatId: ctx.chat?.id, expectedChatId: chatId }, 'Unauthorized access attempt');
+      await ctx.reply('⛔ Unauthorized. Your chat ID does not match TELEGRAM_CHAT_ID.');
       return;
     }
     return next();
@@ -324,28 +334,33 @@ export function initTelegramBot(): Telegraf {
     ctx.replyWithMarkdown(msg);
   });
 
-  bot.command('health', (ctx) => {
-    const heartbeats = getHeartbeats();
-    const now = Math.floor(Date.now() / 1000);
-    const chains = ['base', 'arbitrum', 'zksync'];
+  bot.command('health', async (ctx) => {
+    try {
+      const heartbeats = getHeartbeats();
+      const now = Math.floor(Date.now() / 1000);
+      const chains = ['base', 'arbitrum', 'zksync'];
 
-    let msg = '🏥 *Scanner Health*\n\n';
+      let msg = '🏥 *Scanner Health*\n\n';
 
-    for (const chain of chains) {
-      const hb = heartbeats.find(h => h.chain === chain);
-      if (!hb) {
-        msg += `${chain}: ⚪ No data\n`;
-        continue;
+      for (const chain of chains) {
+        const hb = heartbeats.find(h => h.chain === chain);
+        if (!hb) {
+          msg += `${chain}: ⚪ No data\n`;
+          continue;
+        }
+        const ageSec = now - hb.timestamp;
+        const isHealthy = ageSec < 180;
+        const icon = isHealthy ? '🟢' : '🔴';
+        const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.floor(ageSec / 60)}m ago`;
+        const uptime = formatUptime(hb.uptimeSeconds);
+        msg += `${icon} ${chain}: ${ageStr} | ${hb.poolsCount} pools | ${hb.routesEvaluated} routes | up ${uptime}\n`;
       }
-      const ageSec = now - hb.timestamp;
-      const isHealthy = ageSec < 180;
-      const icon = isHealthy ? '🟢' : '🔴';
-      const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.floor(ageSec / 60)}m ago`;
-      const uptime = formatUptime(hb.uptimeSeconds);
-      msg += `${icon} ${chain}: ${ageStr} | ${hb.poolsCount} pools | ${hb.routesEvaluated} routes | up ${uptime}\n`;
-    }
 
-    ctx.replyWithMarkdown(msg);
+      await ctx.replyWithMarkdown(msg);
+    } catch (err: unknown) {
+      log.error({ err }, '/health command failed');
+      await ctx.reply('❌ Failed to fetch health data.');
+    }
   });
 
   bot.command('graduated', (ctx) => {
@@ -415,21 +430,88 @@ export function initTelegramBot(): Telegraf {
     ctx.reply(`✅ Pair #${pairId} [${pair.chain}] ${pair.dex_a}/${pair.dex_b} is now LIVE.\n\n⚠️ Note: Live trading requires deployed contract + funded wallet. This pair will be tracked as 'live' but actual execution depends on pre-live blockers being resolved.`);
   });
 
+  bot.command('csv', async (ctx) => {
+    try {
+      const args = (ctx.message as { text?: string })?.text?.split(' ') ?? [];
+      const parsed = args.length > 1 ? parseInt(args[1], 10) : 24;
+      const hours = isNaN(parsed) || parsed < 1 ? 24 : Math.min(parsed, 720);
+
+      const now = Math.floor(Date.now() / 1000);
+      const since = now - hours * 3600;
+
+      const trades = getTradesSince(since);
+
+      if (trades.length === 0) {
+        return ctx.reply(`No trades found in the last ${hours}h.`);
+      }
+
+      function escapeCsv(value: string): string {
+        if (value.includes(',') || value.includes('"') || value.includes('\n')) {
+          return `"${value.replace(/"/g, '""')}"`;
+        }
+        return value;
+      }
+
+      const headers = [
+        'timestamp',
+        'chain',
+        'pair_id',
+        'route_type',
+        'status',
+        'flash_amount',
+        'expected_pnl',
+        'actual_pnl',
+        'gas_cost',
+        'flash_fee',
+        'net_pnl',
+        'tx_hash',
+        'block_number',
+      ];
+
+      const rows = trades.map((t: Trade) => {
+        const netPnl = t.actualPnl - t.gasCost - t.flashFee;
+        return [
+          new Date(t.timestamp * 1000).toISOString(),
+          escapeCsv(t.chain),
+          String(t.pairId),
+          escapeCsv(t.routeType),
+          escapeCsv(t.status),
+          escapeCsv(t.flashAmount),
+          t.expectedPnl.toFixed(6),
+          t.actualPnl.toFixed(6),
+          t.gasCost.toFixed(6),
+          t.flashFee.toFixed(6),
+          netPnl.toFixed(6),
+          escapeCsv(t.txHash),
+          String(t.blockNumber),
+        ].join(',');
+      });
+
+      const csvContent = [headers.join(','), ...rows].join('\n');
+      const filename = `trades_${hours}h.csv`;
+
+      await ctx.replyWithDocument(Input.fromBuffer(Buffer.from(csvContent), filename));
+    } catch (err: unknown) {
+      log.error({ err: err instanceof Error ? err.message : err }, 'Failed to generate CSV export');
+      ctx.reply('Error generating CSV export. Check logs for details.');
+    }
+  });
+
   // Start bot
-  bot.launch().catch(err => console.error('Telegram bot failed to launch', err));
+  bot.launch().catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Telegram bot failed to launch'));
 
   // Enable graceful stop
   process.once('SIGINT', () => bot.stop('SIGINT'));
   process.once('SIGTERM', () => bot.stop('SIGTERM'));
 
-  console.log('Telegram bot initialized.');
+  log.info('Telegram bot initialized.');
   return bot;
 }
 
 export function sendTelegramMessage(text: string) {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!bot || !chatId) return;
-  bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' }).catch(console.error);
+  bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' }).catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Failed to send Telegram message'));
 }
 
 // Daily summary to be called from index.ts at 8am UTC

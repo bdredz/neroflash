@@ -1,5 +1,8 @@
 import { createPublicClient, http, erc20Abi } from 'viem';
 import { base, arbitrum, zksync } from 'viem/chains';
+import logger from '../logger';
+
+const log = logger.child({ component: 'liquidity-filter' });
 
 const KNOWN_TOKENS_BASE = [
   '0x4200000000000000000000000000000000000006', // WETH
@@ -46,7 +49,7 @@ async function estimateTvl(chain: string, poolAddr: string, t0: string, t1: stri
     const reserveEth = Number(bal) / 1e18;
     return reserveEth * 3000 * 2; // Approximate pool size
   } catch (err) {
-    console.error('Liquidity filter err:', err);
+    log.error({ chain, poolAddr, err: err instanceof Error ? err.message : err }, 'Liquidity filter TVL estimation failed');
     return 0;
   }
 }

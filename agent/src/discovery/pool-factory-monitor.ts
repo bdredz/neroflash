@@ -1,7 +1,10 @@
 import { createPublicClient, webSocket, parseAbiItem } from 'viem';
 import { base, arbitrum, zksync } from 'viem/chains';
 import { insertPair } from 'neroflash-shared';
+import logger from '../logger';
 import { filterPool } from './liquidity-filter';
+
+const log = logger.child({ component: 'factory-monitor' });
 
 const FACTORIES: Record<string, { v2?: string; v3?: string }> = {
   base: {
@@ -41,7 +44,7 @@ export async function startFactoryMonitors() {
     const envKey = WS_RPC_KEYS[chainName];
     const wsRpc = envKey ? process.env[envKey] : undefined;
     if (!wsRpc) {
-      console.warn(`${envKey} not set. Factory monitor disabled for ${chainName}.`);
+      log.warn({ envKey, chain: chainName }, 'Factory monitor disabled — env var not set');
       continue;
     }
 
@@ -66,16 +69,16 @@ function startChainMonitor(
       client.watchEvent({
         address: factories.v2 as `0x${string}`,
         event: PAIR_CREATED_EVENT,
-        onLogs: async logs => {
+        onLogs: async evtLogs => {
           lastEventTimestamp.set(chainName, Date.now());
-          for (const log of logs) {
+          for (const evt of evtLogs) {
             try {
-              const args = log.args as { token0?: string; token1?: string; pair?: string };
+              const args = evt.args as { token0?: string; token1?: string; pair?: string };
               const { token0, token1, pair } = args;
               if (!token0 || !token1 || !pair) continue;
               await processNewPool(chainName, 'v2', token0, token1, pair);
             } catch (err) {
-              console.error(`[FactoryMonitor] Error processing ${chainName} V2 log:`, err);
+              log.error({ chain: chainName, version: 'v2', err: err instanceof Error ? err.message : err }, 'Error processing factory log');
             }
           }
         }
@@ -86,16 +89,16 @@ function startChainMonitor(
       client.watchEvent({
         address: factories.v3 as `0x${string}`,
         event: POOL_CREATED_EVENT,
-        onLogs: async logs => {
+        onLogs: async evtLogs => {
           lastEventTimestamp.set(chainName, Date.now());
-          for (const log of logs) {
+          for (const evt of evtLogs) {
             try {
-              const args = log.args as { token0?: string; token1?: string; pool?: string };
+              const args = evt.args as { token0?: string; token1?: string; pool?: string };
               const { token0, token1, pool } = args;
               if (!token0 || !token1 || !pool) continue;
               await processNewPool(chainName, 'v3', token0, token1, pool);
             } catch (err) {
-              console.error(`[FactoryMonitor] Error processing ${chainName} V3 log:`, err);
+              log.error({ chain: chainName, version: 'v3', err: err instanceof Error ? err.message : err }, 'Error processing factory log');
             }
           }
         }
@@ -103,19 +106,18 @@ function startChainMonitor(
     }
 
     if (reconnectAttempt > 0) {
-      console.log(`[FactoryMonitor] Reconnected for ${chainName} (attempt ${reconnectAttempt})`);
+      log.info({ chain: chainName, attempt: reconnectAttempt }, 'Factory monitor reconnected');
     } else {
-      console.log(`Factory monitor started for ${chainName}`);
+      log.info({ chain: chainName }, 'Factory monitor started');
     }
   } catch (err) {
     const delay = Math.min(
       INITIAL_RECONNECT_DELAY_MS * Math.pow(2, reconnectAttempt),
       MAX_RECONNECT_DELAY_MS
     );
-    console.error(
-      `[FactoryMonitor] Failed to start ${chainName} monitor:`,
-      err instanceof Error ? err.message : err,
-      `Retrying in ${delay}ms...`
+    log.error(
+      { chain: chainName, attempt: reconnectAttempt, delayMs: delay, err: err instanceof Error ? err.message : err },
+      'Failed to start factory monitor — retrying'
     );
     setTimeout(() => {
       startChainMonitor(chainName, wsRpc, factories, reconnectAttempt + 1);
@@ -140,10 +142,10 @@ async function processNewPool(chain: string, dexType: 'v2'|'v3', token0: string,
     tokenIn: token0,
     tokenOut: token1,
     poolAAddr: poolAddr,
-    poolBAddr: '', 
+    poolBAddr: '',
     status: 'discovered',
     tvlUsd: filterResult.tvlUsd,
     createdAt: Math.floor(Date.now() / 1000)
   });
-  console.log(`[FactoryMonitor] Added new discovered pair on ${chain}: ${token0}/${token1} at ${poolAddr}`);
+  log.info({ chain, token0, token1, poolAddr }, 'Added new discovered pair');
 }

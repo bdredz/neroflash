@@ -5,6 +5,7 @@ import path from 'path';
 dotenv.config({ path: path.join(__dirname, '../../../infra/.env') });
 
 import { initDatabase, closeDatabase, getSystemState, setSystemState } from 'neroflash-shared';
+import logger from './logger';
 import { runUpdateKPIsEngine } from './kpi/engine';
 import { evaluatePairLifecycle } from './decisions/pair-lifecycle';
 import { runParameterOptimizer } from './decisions/parameter-optimizer';
@@ -15,25 +16,25 @@ import { initTelegramBot, sendDailySummary } from './interface/telegram-bot';
 import { runHealthMonitor } from './monitoring/health-monitor';
 
 async function main() {
-  console.log('Starting NeroFlash Operations Agent...');
-  
+  logger.info('Starting NeroFlash Operations Agent...');
+
   // 1. Initialize DB
   initDatabase();
-  
+
   // 2. Initialize Telegram Bot
   initTelegramBot();
-  
+
   // 3. Start Discovery (Factory Monitors)
   await startFactoryMonitors();
 
   // 4. Set interval loops
-  
+
   // KPI Engine: 60s interval
   setInterval(() => {
     try {
       runUpdateKPIsEngine();
     } catch (err) {
-      console.error('Error in KPI Engine:', err);
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in KPI Engine');
     }
   }, 60 * 1000);
 
@@ -42,7 +43,7 @@ async function main() {
     try {
       evaluatePairLifecycle();
     } catch (err) {
-      console.error('Error in Pair Lifecycle:', err);
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Pair Lifecycle');
     }
   }, 5 * 60 * 1000);
 
@@ -52,7 +53,7 @@ async function main() {
       runParameterOptimizer();
       runChainAllocator();
     } catch (err) {
-      console.error('Error in Optimizer/Allocator:', err);
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Optimizer/Allocator');
     }
   }, 15 * 60 * 1000);
 
@@ -61,14 +62,14 @@ async function main() {
     try {
       runAnomalyDetector();
     } catch (err) {
-      console.error('Error in Anomaly Detector:', err);
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Anomaly Detector');
     }
   }, 60 * 1000);
 
   // Health Monitor: 60s interval (scanner heartbeat checks, graduation alerts)
   setInterval(() => {
-    runHealthMonitor().catch((err) => {
-      console.error('Error in Health Monitor:', err);
+    runHealthMonitor().catch((err: unknown) => {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Health Monitor');
     });
   }, 60 * 1000);
 
@@ -85,17 +86,17 @@ async function main() {
           // Only mark as sent AFTER successful send — if send throws, retry next hour
           setSystemState('daily_summary_last_sent', today);
         } catch (err) {
-          console.error('Error sending daily summary:', err);
+          logger.error({ err: err instanceof Error ? err.message : err }, 'Error sending daily summary');
         }
       }
     }
   }, 60 * 60 * 1000);
 
-  console.log('All agent loops started.');
+  logger.info('All agent loops started.');
 
   // Graceful shutdown
   const shutdown = () => {
-    console.log('Shutting down Ops Agent...');
+    logger.info('Shutting down Ops Agent...');
     closeDatabase();
     process.exit(0);
   };
@@ -104,7 +105,7 @@ async function main() {
   process.on('SIGTERM', shutdown);
 }
 
-main().catch(err => {
-  console.error('Fatal agent error:', err);
+main().catch((err: unknown) => {
+  logger.error({ err: err instanceof Error ? err.message : err }, 'Fatal agent error');
   process.exit(1);
 });

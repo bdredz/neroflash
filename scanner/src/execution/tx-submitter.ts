@@ -33,6 +33,7 @@ export interface SubmitTxData {
 const nonceManagers = new Map<string, NonceManager>();
 const publicClients = new Map<string, PublicClient>();
 const walletClients = new Map<string, WalletClient>();
+let cachedAccount: ReturnType<typeof privateKeyToAccount> | undefined;
 const ARB_EXECUTED_TOPIC = toEventSelector(
   "ArbExecuted(address,uint256,uint256,uint256,bool)"
 );
@@ -103,8 +104,10 @@ function getClients(chain: ChainConfig): {
   publicClient: PublicClient;
   walletClient: WalletClient;
 } {
-  const privateKey = getPrivateKey();
-  const account = privateKeyToAccount(privateKey);
+  if (!cachedAccount) {
+    cachedAccount = privateKeyToAccount(getPrivateKey());
+  }
+  const account = cachedAccount;
 
   if (!publicClients.has(chain.name)) {
     publicClients.set(

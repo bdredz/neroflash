@@ -10,18 +10,21 @@ import {
   Notification,
   getSystemState
 } from 'neroflash-shared';
+import logger from '../logger';
 import { calculatePairKPIs } from '../kpi/engine';
 import { sendTelegramMessage } from '../interface/telegram-bot';
 
+const log = logger.child({ component: 'pair-lifecycle' });
+
 function emitNotification(notification: Notification) {
   // To be implemented or handled by telegram bot
-  console.log('Notification emitted:', notification);
+  log.info({ notification }, 'Notification emitted');
 }
 
 export function evaluatePairLifecycle() {
   const isPaused = getSystemState('system_paused') === 'true';
   if (isPaused) {
-    console.log('System paused — skipping pair lifecycle evaluation');
+    log.info('System paused — skipping pair lifecycle evaluation');
     return;
   }
 

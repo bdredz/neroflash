@@ -58,7 +58,8 @@ async function main(): Promise<void> {
   seedPools(monitor, chain.name);
   registerShutdown(monitor);
   await monitor.start();
-  setInterval(() => {
+
+  const writeHeartbeat = (): void => {
     upsertHeartbeat({
       chain: chain.name,
       timestamp: Math.floor(Date.now() / 1000),
@@ -67,7 +68,10 @@ async function main(): Promise<void> {
       paperTrades: paperTradesLogged,
       uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000)
     });
-  }, 60_000);
+  };
+
+  writeHeartbeat(); // Immediate first heartbeat so /health works right away
+  setInterval(writeHeartbeat, 60_000);
   logger.info({ chain: chain.name, paper: args.paper }, "scanner started");
 }
 

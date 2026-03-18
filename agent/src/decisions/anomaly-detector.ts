@@ -4,7 +4,10 @@ import {
   insertAgentDecision,
   Anomaly
 } from 'neroflash-shared';
+import logger from '../logger';
 import { calculateSystemKPIs, calculateChainKPIs } from '../kpi/engine';
+
+const log = logger.child({ component: 'anomaly-detector' });
 
 function triggerCriticalAnomaly(anomaly: Anomaly) {
   setSystemState('system_paused', 'true');
@@ -18,7 +21,7 @@ function triggerCriticalAnomaly(anomaly: Anomaly) {
     oldValue: 'false',
     newValue: 'true'
   });
-  console.log('CRITICAL ANOMALY', anomaly);
+  log.warn({ anomaly }, 'Critical anomaly detected — system paused');
 }
 
 export function runAnomalyDetector(): Anomaly[] {
