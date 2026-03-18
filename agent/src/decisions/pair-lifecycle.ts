@@ -76,8 +76,11 @@ export function evaluatePairLifecycle() {
         }
       }
     } else if (pair.status === 'discovered') {
-      newStatus = 'paper';
-      reasoning = `Moved from DISCOVERED to PAPER for testing`;
+      // Only promote to paper if the pair has minimum TVL
+      if (pair.tvlUsd >= 50_000) {
+        newStatus = 'paper';
+        reasoning = `Moved from DISCOVERED to PAPER for testing (TVL: $${pair.tvlUsd.toFixed(0)})`;
+      }
     }
 
     if (newStatus !== pair.status) {

@@ -4,7 +4,7 @@ import path from 'path';
 // Load agent/.env (or infra/.env)
 dotenv.config({ path: path.join(__dirname, '../../../infra/.env') });
 
-import { initDatabase, closeDatabase } from 'neroflash-shared';
+import { initDatabase, closeDatabase, getSystemState, setSystemState } from 'neroflash-shared';
 import { runUpdateKPIsEngine } from './kpi/engine';
 import { evaluatePairLifecycle } from './decisions/pair-lifecycle';
 import { runParameterOptimizer } from './decisions/parameter-optimizer';
@@ -67,21 +67,22 @@ async function main() {
 
   // Health Monitor: 60s interval (scanner heartbeat checks, graduation alerts)
   setInterval(() => {
-    try {
-      runHealthMonitor();
-    } catch (err) {
+    runHealthMonitor().catch((err) => {
       console.error('Error in Health Monitor:', err);
-    }
+    });
   }, 60 * 1000);
 
   // Daily Summary check (8am UTC)
   // Check every hour if it is 8am server time
   setInterval(() => {
     const now = new Date();
-    if (now.getUTCHours() === 8 && now.getUTCMinutes() < 60) {
-      // Just a simple check, avoiding multiple sends is better using DB but keep simple for MVP
-      // We can offset by 1hr to prevent dups if we keep interval 1hr
-      sendDailySummary();
+    if (now.getUTCHours() === 8) {
+      const today = now.toISOString().slice(0, 10); // YYYY-MM-DD
+      const lastSent = getSystemState('daily_summary_last_sent');
+      if (lastSent !== today) {
+        setSystemState('daily_summary_last_sent', today);
+        sendDailySummary();
+      }
     }
   }, 60 * 60 * 1000);
 

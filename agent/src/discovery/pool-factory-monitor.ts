@@ -3,57 +3,84 @@ import { base, arbitrum, zksync } from 'viem/chains';
 import { insertPair } from 'neroflash-shared';
 import { filterPool } from './liquidity-filter';
 
-const FACTORIES = {
+const FACTORIES: Record<string, { v2?: string; v3?: string }> = {
   base: {
     v2: '0x8909Dc15e40173Ff4699343b6eB8132c65e18eC6', // Aerodrome V2
     v3: '0x5e7BB104d84c7CB9B682AaC2F3d509f5F406809A'  // Aerodrome Slipstream
+  },
+  arbitrum: {
+    v3: '0x1F98431c8aD98523631AE4a59f267346ea31F984'  // Uniswap V3
+  },
+  zksync: {
+    v2: '0xf2DAd89f2788a8CD54625C60b55cD3d2D0ACa7Cb'  // SyncSwap
   }
+};
+
+const CHAIN_MAP = { base, arbitrum, zksync } as const;
+const WS_RPC_KEYS: Record<string, string> = {
+  base: 'BASE_WS_RPC',
+  arbitrum: 'ARB_WS_RPC',
+  zksync: 'ZKSYNC_WS_RPC'
 };
 
 const PAIR_CREATED_EVENT = parseAbiItem('event PairCreated(address indexed token0, address indexed token1, address pair, uint256)');
 const POOL_CREATED_EVENT = parseAbiItem('event PoolCreated(address indexed token0, address indexed token1, uint24 fee, int24 tickSpacing, address pool)');
 
 export async function startFactoryMonitors() {
-  const wsRpc = process.env.BASE_WS_RPC;
-  if (!wsRpc) {
-    console.warn('BASE_WS_RPC not set. Factory monitor disabled.');
-    return;
+  for (const [chainName, factories] of Object.entries(FACTORIES)) {
+    const envKey = WS_RPC_KEYS[chainName];
+    const wsRpc = envKey ? process.env[envKey] : undefined;
+    if (!wsRpc) {
+      console.warn(`${envKey} not set. Factory monitor disabled for ${chainName}.`);
+      continue;
+    }
+
+    const viemChain = CHAIN_MAP[chainName as keyof typeof CHAIN_MAP];
+    const client = createPublicClient({
+      chain: viemChain,
+      transport: webSocket(wsRpc),
+    });
+
+    if (factories.v2) {
+      client.watchEvent({
+        address: factories.v2 as `0x${string}`,
+        event: PAIR_CREATED_EVENT,
+        onLogs: async logs => {
+          for (const log of logs) {
+            try {
+              const args = log.args as { token0?: string; token1?: string; pair?: string };
+              const { token0, token1, pair } = args;
+              if (!token0 || !token1 || !pair) continue;
+              await processNewPool(chainName, 'v2', token0, token1, pair);
+            } catch (err) {
+              console.error(`[FactoryMonitor] Error processing ${chainName} V2 log:`, err);
+            }
+          }
+        }
+      });
+    }
+
+    if (factories.v3) {
+      client.watchEvent({
+        address: factories.v3 as `0x${string}`,
+        event: POOL_CREATED_EVENT,
+        onLogs: async logs => {
+          for (const log of logs) {
+            try {
+              const args = log.args as { token0?: string; token1?: string; pool?: string };
+              const { token0, token1, pool } = args;
+              if (!token0 || !token1 || !pool) continue;
+              await processNewPool(chainName, 'v3', token0, token1, pool);
+            } catch (err) {
+              console.error(`[FactoryMonitor] Error processing ${chainName} V3 log:`, err);
+            }
+          }
+        }
+      });
+    }
+
+    console.log(`Factory monitor started for ${chainName}`);
   }
-
-  const client = createPublicClient({
-    chain: base,
-    transport: webSocket(wsRpc),
-  });
-
-  // Watch V2 pairs
-  client.watchEvent({
-    address: FACTORIES.base.v2 as `0x${string}`,
-    event: PAIR_CREATED_EVENT,
-    onLogs: async logs => {
-      for (const log of logs) {
-        const args = log.args as { token0?: string; token1?: string; pair?: string };
-        const { token0, token1, pair } = args;
-        if (!token0 || !token1 || !pair) continue;
-        await processNewPool('base', 'v2', token0, token1, pair);
-      }
-    }
-  });
-
-  // Watch V3 pools
-  client.watchEvent({
-    address: FACTORIES.base.v3 as `0x${string}`,
-    event: POOL_CREATED_EVENT,
-    onLogs: async logs => {
-      for (const log of logs) {
-        const args = log.args as { token0?: string; token1?: string; pool?: string };
-        const { token0, token1, pool } = args;
-        if (!token0 || !token1 || !pool) continue;
-        await processNewPool('base', 'v3', token0, token1, pool);
-      }
-    }
-  });
-
-  console.log('Factory monitor started for Base');
 }
 
 async function processNewPool(chain: string, dexType: 'v2'|'v3', token0: string, token1: string, poolAddr: string) {
@@ -61,10 +88,14 @@ async function processNewPool(chain: string, dexType: 'v2'|'v3', token0: string,
   const filterResult = await filterPool(chain, poolAddr, dexType, token0, token1);
   if (!filterResult.passed) return;
 
+  const dexName = chain === 'base' ? `aerodrome-${dexType}` :
+                  chain === 'arbitrum' ? (dexType === 'v3' ? 'uniswap-v3' : 'camelot') :
+                  chain === 'zksync' ? 'syncswap' : `unknown-${dexType}`;
+
   // Save as discovered
   insertPair({
     chain,
-    dexA: `aerodrome-${dexType}`,
+    dexA: dexName,
     dexB: 'unknown', // To be matched by scanner
     tokenIn: token0,
     tokenOut: token1,
@@ -74,5 +105,5 @@ async function processNewPool(chain: string, dexType: 'v2'|'v3', token0: string,
     tvlUsd: filterResult.tvlUsd,
     createdAt: Math.floor(Date.now() / 1000)
   });
-  console.log(`[FactoryMonitor] Added new discovered pair: ${token0}/${token1} at ${poolAddr}`);
+  console.log(`[FactoryMonitor] Added new discovered pair on ${chain}: ${token0}/${token1} at ${poolAddr}`);
 }
