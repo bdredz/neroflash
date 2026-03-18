@@ -80,8 +80,13 @@ async function main() {
       const today = now.toISOString().slice(0, 10); // YYYY-MM-DD
       const lastSent = getSystemState('daily_summary_last_sent');
       if (lastSent !== today) {
-        setSystemState('daily_summary_last_sent', today);
-        sendDailySummary();
+        try {
+          sendDailySummary();
+          // Only mark as sent AFTER successful send — if send throws, retry next hour
+          setSystemState('daily_summary_last_sent', today);
+        } catch (err) {
+          console.error('Error sending daily summary:', err);
+        }
       }
     }
   }, 60 * 60 * 1000);

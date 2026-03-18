@@ -26,6 +26,16 @@ const WS_RPC_KEYS: Record<string, string> = {
 const PAIR_CREATED_EVENT = parseAbiItem('event PairCreated(address indexed token0, address indexed token1, address pair, uint256)');
 const POOL_CREATED_EVENT = parseAbiItem('event PoolCreated(address indexed token0, address indexed token1, uint24 fee, int24 tickSpacing, address pool)');
 
+const MAX_RECONNECT_DELAY_MS = 60_000;
+const INITIAL_RECONNECT_DELAY_MS = 2_000;
+
+// Track liveness per chain — heartbeat check detects stale monitors
+const lastEventTimestamp = new Map<string, number>();
+
+export function getFactoryMonitorLastEvent(chain: string): number | undefined {
+  return lastEventTimestamp.get(chain);
+}
+
 export async function startFactoryMonitors() {
   for (const [chainName, factories] of Object.entries(FACTORIES)) {
     const envKey = WS_RPC_KEYS[chainName];
@@ -35,10 +45,21 @@ export async function startFactoryMonitors() {
       continue;
     }
 
+    startChainMonitor(chainName, wsRpc, factories, 0);
+  }
+}
+
+function startChainMonitor(
+  chainName: string,
+  wsRpc: string,
+  factories: { v2?: string; v3?: string },
+  reconnectAttempt: number
+): void {
+  try {
     const viemChain = CHAIN_MAP[chainName as keyof typeof CHAIN_MAP];
     const client = createPublicClient({
       chain: viemChain,
-      transport: webSocket(wsRpc),
+      transport: webSocket(wsRpc, { retryCount: 5 }),
     });
 
     if (factories.v2) {
@@ -46,6 +67,7 @@ export async function startFactoryMonitors() {
         address: factories.v2 as `0x${string}`,
         event: PAIR_CREATED_EVENT,
         onLogs: async logs => {
+          lastEventTimestamp.set(chainName, Date.now());
           for (const log of logs) {
             try {
               const args = log.args as { token0?: string; token1?: string; pair?: string };
@@ -65,6 +87,7 @@ export async function startFactoryMonitors() {
         address: factories.v3 as `0x${string}`,
         event: POOL_CREATED_EVENT,
         onLogs: async logs => {
+          lastEventTimestamp.set(chainName, Date.now());
           for (const log of logs) {
             try {
               const args = log.args as { token0?: string; token1?: string; pool?: string };
@@ -79,7 +102,24 @@ export async function startFactoryMonitors() {
       });
     }
 
-    console.log(`Factory monitor started for ${chainName}`);
+    if (reconnectAttempt > 0) {
+      console.log(`[FactoryMonitor] Reconnected for ${chainName} (attempt ${reconnectAttempt})`);
+    } else {
+      console.log(`Factory monitor started for ${chainName}`);
+    }
+  } catch (err) {
+    const delay = Math.min(
+      INITIAL_RECONNECT_DELAY_MS * Math.pow(2, reconnectAttempt),
+      MAX_RECONNECT_DELAY_MS
+    );
+    console.error(
+      `[FactoryMonitor] Failed to start ${chainName} monitor:`,
+      err instanceof Error ? err.message : err,
+      `Retrying in ${delay}ms...`
+    );
+    setTimeout(() => {
+      startChainMonitor(chainName, wsRpc, factories, reconnectAttempt + 1);
+    }, delay);
   }
 }
 
