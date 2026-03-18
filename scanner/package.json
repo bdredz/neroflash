@@ -14,7 +14,7 @@
   "dependencies": {
     "better-sqlite3": "^11.8.1",
     "dotenv": "^16.6.1",
-    "neroflash-shared": "link:../shared",
+    "neroflash-shared": "*",
     "pino": "^9.7.0",
     "viem": "^2.37.0"
   },
