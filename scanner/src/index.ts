@@ -7,6 +7,7 @@ import {
   getActivePairs,
   getSystemState,
   initDatabase,
+  upsertHeartbeat,
   type ChainConfig,
   type Route
 } from "neroflash-shared";
@@ -24,12 +25,16 @@ import { submitTransaction } from "./execution/tx-submitter";
 const logger = pino({ name: "scanner" });
 const ETH_PRICE_USD = 3_000;
 
+let routesEvaluated = 0;
+let paperTradesLogged = 0;
+
 interface CliArgs {
   chain: string;
   paper: boolean;
 }
 
 async function main(): Promise<void> {
+  const startedAtMs = Date.now();
   const args = parseArgs(process.argv.slice(2));
   const chain = getChainConfig(args.chain);
   const registry = new PriceRegistry();
@@ -53,6 +58,16 @@ async function main(): Promise<void> {
   seedPools(monitor, chain.name);
   registerShutdown(monitor);
   await monitor.start();
+  setInterval(() => {
+    upsertHeartbeat({
+      chain: chain.name,
+      timestamp: Math.floor(Date.now() / 1000),
+      poolsCount: registry.getAllPools(chain.name).length,
+      routesEvaluated,
+      paperTrades: paperTradesLogged,
+      uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000)
+    });
+  }, 60_000);
   logger.info({ chain: chain.name, paper: args.paper }, "scanner started");
 }
 
@@ -99,6 +114,7 @@ async function evaluateRoutes(
 
   const flashAmount = getFlashAmountWei();
   const routes = findRoutes(registry, chain.name, flashAmount);
+  routesEvaluated += routes.length;
   const startedAt = Date.now();
 
   for (const route of routes) {
@@ -146,6 +162,7 @@ function writePaperTrade(
   gasCostUsd: number,
   startedAt: number
 ): void {
+  paperTradesLogged++;
   logTrade({
     chain: chainName,
     route,

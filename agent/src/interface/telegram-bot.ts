@@ -4,9 +4,20 @@ import {
   setSystemState,
   getActivePairs,
   getDb,
-  insertAgentDecision
+  insertAgentDecision,
+  getHeartbeats,
+  updatePairStatus
 } from 'neroflash-shared';
 import { calculateSystemKPIs } from '../kpi/engine';
+
+function formatUptime(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
 
 const approvalQueue = new Map<string, { action: string; data: any; timestamp: number; description: string }>();
 
@@ -87,6 +98,132 @@ export function initTelegramBot(): Telegraf {
 
     if (totalPages > 1) {
       msg += `\nPage ${page} of ${totalPages}`;
+    }
+
+    ctx.replyWithMarkdown(msg);
+  });
+
+  bot.command('trades', (ctx) => {
+    const args = (ctx.message as any)?.text?.split(' ') ?? [];
+    const hours = args.length > 1 ? parseInt(args[1], 10) : 24;
+    const windowHours = isNaN(hours) || hours < 1 ? 24 : Math.min(hours, 168); // cap at 7 days
+
+    const db = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const since = now - windowHours * 3600;
+
+    const summary = db.prepare(`
+      SELECT
+        COUNT(*) as total,
+        SUM(CASE WHEN status IN ('success','paper') AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+        SUM(CASE WHEN status IN ('success','paper') AND actual_pnl <= 0 THEN 1 ELSE 0 END) as losses,
+        SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
+        SUM(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE 0 END) as grossProfit,
+        SUM(gas_cost) as totalGas,
+        SUM(actual_pnl) - SUM(gas_cost) - SUM(flash_fee) as netPnl
+      FROM trades
+      WHERE timestamp >= ?
+    `).get(since) as {
+      total: number; wins: number; losses: number; reverts: number;
+      grossProfit: number | null; totalGas: number | null; netPnl: number | null;
+    };
+
+    const total = summary.total || 0;
+    const wins = summary.wins || 0;
+    const losses = summary.losses || 0;
+    const reverts = summary.reverts || 0;
+    const winPct = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
+    const grossProfit = summary.grossProfit || 0;
+    const totalGas = summary.totalGas || 0;
+    const netPnl = summary.netPnl || 0;
+
+    let msg = `📋 *Trades — Last ${windowHours}h*\n\n`;
+
+    if (total === 0) {
+      msg += `No trades in this window.`;
+      return ctx.replyWithMarkdown(msg);
+    }
+
+    msg += `Trades: ${total} | Wins: ${wins} | Losses: ${losses} | Reverts: ${reverts}\n`;
+    msg += `Win %: ${winPct}%\n`;
+    msg += `Gross Profit: $${grossProfit.toFixed(2)}\n`;
+    msg += `Gas Cost: $${totalGas.toFixed(4)}\n`;
+    msg += `Net P&L: $${netPnl.toFixed(2)}\n`;
+    msg += `\n─────────────────────────\n`;
+    msg += `*Last 5 Trades:*\n\n`;
+
+    const recentTrades = db.prepare(`
+      SELECT chain, status, actual_pnl, gas_cost, route_type, timestamp
+      FROM trades
+      WHERE timestamp >= ?
+      ORDER BY timestamp DESC
+      LIMIT 5
+    `).all(since) as { chain: string; status: string; actual_pnl: number; gas_cost: number; route_type: string; timestamp: number }[];
+
+    recentTrades.forEach((t, i) => {
+      const time = new Date(t.timestamp * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const icon = t.actual_pnl > 0 ? '✅' : t.status === 'reverted' ? '🔄' : '❌';
+      const pnl = t.actual_pnl >= 0 ? `+$${t.actual_pnl.toFixed(2)}` : `-$${Math.abs(t.actual_pnl).toFixed(2)}`;
+      msg += `${icon} ${time} [${t.chain}] ${t.route_type} ${pnl} (gas: $${t.gas_cost.toFixed(4)})\n`;
+    });
+
+    ctx.replyWithMarkdown(msg);
+  });
+
+  bot.command('stats', (ctx) => {
+    const args = (ctx.message as any)?.text?.split(' ') ?? [];
+    const hours = args.length > 1 ? parseInt(args[1], 10) : 24;
+    const windowHours = isNaN(hours) || hours < 1 ? 24 : Math.min(hours, 168);
+
+    const db = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const since = now - windowHours * 3600;
+
+    const stats = db.prepare(`
+      SELECT
+        COUNT(*) as attempts,
+        SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+        AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfitPerWin,
+        AVG(gas_cost) as avgGasPerAttempt,
+        MAX(actual_pnl) as bestTrade,
+        MIN(actual_pnl) as worstTrade
+      FROM trades
+      WHERE timestamp >= ?
+    `).get(since) as {
+      attempts: number; wins: number; avgProfitPerWin: number | null;
+      avgGasPerAttempt: number | null; bestTrade: number | null; worstTrade: number | null;
+    };
+
+    const attempts = stats.attempts || 0;
+    const wins = stats.wins || 0;
+    const winPct = attempts > 0 ? ((wins / attempts) * 100).toFixed(1) : '0.0';
+
+    let msg = `📊 *Stats — Last ${windowHours}h*\n\n`;
+
+    if (attempts === 0) {
+      msg += `No trades in this window.`;
+      return ctx.replyWithMarkdown(msg);
+    }
+
+    msg += `Win Rate: ${winPct}% (${wins}/${attempts})\n`;
+    msg += `Avg Profit/Win: $${(stats.avgProfitPerWin || 0).toFixed(2)}\n`;
+    msg += `Avg Gas/Attempt: $${(stats.avgGasPerAttempt || 0).toFixed(4)}\n`;
+    msg += `Best Trade: $${(stats.bestTrade || 0).toFixed(2)}\n`;
+    msg += `Worst Trade: $${(stats.worstTrade || 0).toFixed(2)}\n`;
+
+    // Most active pair
+    const topPair = db.prepare(`
+      SELECT p.chain, p.dex_a, p.dex_b, COUNT(*) as trades
+      FROM trades t
+      JOIN pairs p ON t.pair_id = p.id
+      WHERE t.timestamp >= ?
+      GROUP BY t.pair_id
+      ORDER BY trades DESC
+      LIMIT 1
+    `).get(since) as { chain: string; dex_a: string; dex_b: string; trades: number } | undefined;
+
+    if (topPair) {
+      msg += `\nMost Active Pair: [${topPair.chain}] ${topPair.dex_a}/${topPair.dex_b} (${topPair.trades} trades)`;
     }
 
     ctx.replyWithMarkdown(msg);
@@ -185,6 +322,97 @@ export function initTelegramBot(): Telegraf {
       msg += `ID: \`${id}\`\nAction: ${entry.action}\nDesc: ${entry.description}\nAge: ${ageStr}\n\n`;
     });
     ctx.replyWithMarkdown(msg);
+  });
+
+  bot.command('health', (ctx) => {
+    const heartbeats = getHeartbeats();
+    const now = Math.floor(Date.now() / 1000);
+    const chains = ['base', 'arbitrum', 'zksync'];
+
+    let msg = '🏥 *Scanner Health*\n\n';
+
+    for (const chain of chains) {
+      const hb = heartbeats.find(h => h.chain === chain);
+      if (!hb) {
+        msg += `${chain}: ⚪ No data\n`;
+        continue;
+      }
+      const ageSec = now - hb.timestamp;
+      const isHealthy = ageSec < 180;
+      const icon = isHealthy ? '🟢' : '🔴';
+      const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.floor(ageSec / 60)}m ago`;
+      const uptime = formatUptime(hb.uptimeSeconds);
+      msg += `${icon} ${chain}: ${ageStr} | ${hb.poolsCount} pools | ${hb.routesEvaluated} routes | up ${uptime}\n`;
+    }
+
+    ctx.replyWithMarkdown(msg);
+  });
+
+  bot.command('graduated', (ctx) => {
+    const db = getDb();
+    // Use explicit column aliases to match snake_case DB columns
+    const graduated = db.prepare(`
+      SELECT id, chain, dex_a, dex_b, total_reps, win_rate_48h, ev_48h
+      FROM pairs
+      WHERE status = 'paper' AND total_reps >= 50 AND win_rate_48h > 0.08 AND ev_48h > 0.50
+      ORDER BY ev_48h DESC
+    `).all() as { id: number; chain: string; dex_a: string; dex_b: string; total_reps: number; win_rate_48h: number; ev_48h: number }[];
+
+    if (graduated.length === 0) {
+      return ctx.reply('No pairs have graduated yet.');
+    }
+
+    let msg = '🎓 *Graduated Pairs (Ready for Live)*\n\n';
+    graduated.forEach((p, i) => {
+      const wr = (p.win_rate_48h * 100).toFixed(1);
+      msg += `${i + 1}. Pair #${p.id} [${p.chain}] ${p.dex_a}/${p.dex_b}\n`;
+      msg += `   Reps: ${p.total_reps} | WR: ${wr}% | EV: $${p.ev_48h.toFixed(2)}\n`;
+      msg += `   → /golive ${p.id}\n\n`;
+    });
+
+    ctx.replyWithMarkdown(msg);
+  });
+
+  bot.command('golive', (ctx) => {
+    const args = (ctx.message as any)?.text?.split(' ') ?? [];
+    const pairIdStr = args[1];
+    if (!pairIdStr) {
+      return ctx.reply('Usage: /golive <pair_id>');
+    }
+    const pairId = parseInt(pairIdStr, 10);
+    if (isNaN(pairId)) {
+      return ctx.reply('Invalid pair ID.');
+    }
+
+    // Query with explicit columns to avoid camelCase/snake_case mismatch
+    const db = getDb();
+    const pair = db.prepare(`
+      SELECT id, chain, dex_a, dex_b, status, total_reps, win_rate_48h, ev_48h
+      FROM pairs WHERE id = ?
+    `).get(pairId) as { id: number; chain: string; dex_a: string; dex_b: string; status: string; total_reps: number; win_rate_48h: number; ev_48h: number } | undefined;
+
+    if (!pair) {
+      return ctx.reply(`Pair #${pairId} not found.`);
+    }
+    if (pair.status !== 'paper') {
+      return ctx.reply(`Pair #${pairId} is in '${pair.status}' status, not 'paper'. Only paper pairs can go live.`);
+    }
+    if (pair.total_reps < 50 || pair.win_rate_48h <= 0.08) {
+      return ctx.reply(`Pair #${pairId} hasn't met graduation criteria (need ≥50 reps, >8% WR). Current: ${pair.total_reps} reps, ${(pair.win_rate_48h * 100).toFixed(1)}% WR.`);
+    }
+
+    updatePairStatus(pairId, 'live');
+    insertAgentDecision({
+      timestamp: Math.floor(Date.now() / 1000),
+      decision: 'MANUAL_GO_LIVE',
+      pairId,
+      chain: pair.chain,
+      reasoning: `Manual go-live via Telegram. Reps: ${pair.total_reps}, WR: ${(pair.win_rate_48h * 100).toFixed(1)}%, EV: $${pair.ev_48h.toFixed(2)}`,
+      oldValue: 'paper',
+      newValue: 'live'
+    });
+
+    ctx.reply(`✅ Pair #${pairId} [${pair.chain}] ${pair.dex_a}/${pair.dex_b} is now LIVE.\n\n⚠️ Note: Live trading requires deployed contract + funded wallet. This pair will be tracked as 'live' but actual execution depends on pre-live blockers being resolved.`);
   });
 
   // Start bot

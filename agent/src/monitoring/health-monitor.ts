@@ -1,0 +1,186 @@
+import {
+  getHeartbeats,
+  HeartbeatData,
+  getDb,
+  getSystemState,
+  setSystemState,
+} from 'neroflash-shared';
+import { sendTelegramMessage } from '../interface/telegram-bot';
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const EXPECTED_CHAINS = ['base', 'arbitrum', 'zksync'] as const;
+const STALE_THRESHOLD_S = 180; // 3 minutes — 3 missed heartbeats
+const DEAD_MAN_THRESHOLD_S = 300; // 5 minutes — all scanners down
+
+// ---------------------------------------------------------------------------
+// Module-level state (avoids repeated alerts)
+// ---------------------------------------------------------------------------
+
+const alertedStaleChains = new Set<string>();
+let deadManAlerted = false;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${Math.floor(seconds)}s`;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
+}
+
+function formatUptime(seconds: number): string {
+  return formatDuration(seconds);
+}
+
+function now(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+// ---------------------------------------------------------------------------
+// 1. Scanner health check
+// ---------------------------------------------------------------------------
+
+export async function checkScannerHealth(): Promise<void> {
+  const heartbeats = getHeartbeats();
+  const heartbeatMap = new Map<string, HeartbeatData>(
+    heartbeats.map((hb) => [hb.chain, hb]),
+  );
+
+  const currentTime = now();
+
+  for (const chain of EXPECTED_CHAINS) {
+    const hb = heartbeatMap.get(chain);
+
+    if (!hb) {
+      // No heartbeat record at all — treat as stale
+      if (!alertedStaleChains.has(chain)) {
+        alertedStaleChains.add(chain);
+        await sendTelegramMessage(
+          `🔴 *Scanner Down: ${chain}*\nNo heartbeat record found.\nPools: 0 | Uptime: unknown`,
+        );
+      }
+      continue;
+    }
+
+    const ageSeconds = currentTime - hb.timestamp;
+    const isStale = ageSeconds > STALE_THRESHOLD_S;
+    const wasAlerted = alertedStaleChains.has(chain);
+
+    if (isStale && !wasAlerted) {
+      alertedStaleChains.add(chain);
+      const timeAgo = formatDuration(ageSeconds);
+      const uptimeStr = formatUptime(hb.uptimeSeconds);
+      await sendTelegramMessage(
+        `🔴 *Scanner Down: ${chain}*\nLast heartbeat: ${timeAgo}\nPools: ${hb.poolsCount} | Uptime: ${uptimeStr}`,
+      );
+    } else if (!isStale && wasAlerted) {
+      alertedStaleChains.delete(chain);
+      const uptimeStr = formatUptime(hb.uptimeSeconds);
+      await sendTelegramMessage(
+        `✅ *Scanner Recovered: ${chain}*\nHeartbeat restored.\nPools: ${hb.poolsCount} | Uptime: ${uptimeStr}`,
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Dead-man alert
+// ---------------------------------------------------------------------------
+
+export async function checkPM2DeadMan(): Promise<void> {
+  const heartbeats = getHeartbeats();
+  const heartbeatMap = new Map<string, HeartbeatData>(
+    heartbeats.map((hb) => [hb.chain, hb]),
+  );
+
+  const currentTime = now();
+
+  const allStale = EXPECTED_CHAINS.every((chain) => {
+    const hb = heartbeatMap.get(chain);
+    if (!hb) return true;
+    return currentTime - hb.timestamp > DEAD_MAN_THRESHOLD_S;
+  });
+
+  if (allStale && !deadManAlerted) {
+    deadManAlerted = true;
+    await sendTelegramMessage(
+      `🚨 *DEAD MAN ALERT*\nAll scanners unresponsive for 5+ minutes.\nPM2 may have exhausted restarts.\nCheck: pm2 status`,
+    );
+  } else if (!allStale && deadManAlerted) {
+    // At least one scanner has recovered — reset the flag
+    deadManAlerted = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Graduation alerts
+// ---------------------------------------------------------------------------
+
+const GRADUATION_MILESTONES = [25, 45, 50] as const;
+type Milestone = (typeof GRADUATION_MILESTONES)[number];
+
+function milestoneMessage(
+  milestone: Milestone,
+  id: number,
+  chain: string,
+  reps: number,
+  wr: number,
+): string {
+  const wrStr = wr.toFixed(1);
+  switch (milestone) {
+    case 25:
+      return `🏁 [${chain}] Pair #${id} halfway — ${reps}/50 reps, ${wrStr}% win rate`;
+    case 45:
+      return `⚡ [${chain}] Pair #${id} almost graduated — ${reps}/50 reps, ${wrStr}% win rate`;
+    case 50:
+      return `🎓 [${chain}] Pair #${id} GRADUATED — ${reps} reps, ${wrStr}% win rate. Ready for live.\nUse /golive ${id} when ready.`;
+  }
+}
+
+export async function checkGraduationProgress(): Promise<void> {
+  // Query directly with snake_case columns to avoid camelCase mapping issues
+  const db = getDb();
+  const paperPairs = db.prepare(
+    "SELECT id, chain, total_reps, win_rate_48h FROM pairs WHERE status = 'paper'"
+  ).all() as { id: number; chain: string; total_reps: number; win_rate_48h: number }[];
+
+  for (const pair of paperPairs) {
+    const id = pair.id;
+    const reps = pair.total_reps;
+    const wr = pair.win_rate_48h * 100;
+    const chain = pair.chain;
+
+    for (const milestone of GRADUATION_MILESTONES) {
+      if (reps < milestone) continue;
+
+      const stateKey = `grad_alert_${id}_${milestone}`;
+      const alreadySent = getSystemState(stateKey);
+      if (alreadySent) continue;
+
+      // Mark as sent before sending, to avoid duplicate sends on error retry
+      setSystemState(stateKey, '1');
+
+      const message = milestoneMessage(milestone, id, chain, reps, wr);
+      await sendTelegramMessage(message);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Combined runner
+// ---------------------------------------------------------------------------
+
+export async function runHealthMonitor(): Promise<void> {
+  await Promise.allSettled([
+    checkScannerHealth(),
+    checkPM2DeadMan(),
+    checkGraduationProgress(),
+  ]);
+}

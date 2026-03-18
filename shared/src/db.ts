@@ -12,6 +12,28 @@ import type {
 } from './types';
 import { DB_PATH } from './constants';
 
+// ---------------------------------------------------------------------------
+// Row Mapper — converts snake_case DB rows to camelCase TypeScript interfaces
+// better-sqlite3 returns raw column names (snake_case) but our interfaces use
+// camelCase. This mapper bridges the gap for all SELECT * queries.
+// ---------------------------------------------------------------------------
+
+function snakeToCamel(s: string): string {
+  return s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
+}
+
+function mapRow<T>(row: Record<string, unknown>): T {
+  const mapped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    mapped[snakeToCamel(key)] = value;
+  }
+  return mapped as T;
+}
+
+function mapRows<T>(rows: Record<string, unknown>[]): T[] {
+  return rows.map((row) => mapRow<T>(row));
+}
+
 let db: Database.Database;
 
 // --- Initialization ---
@@ -67,6 +89,7 @@ function createSchema(): void {
 
     CREATE INDEX IF NOT EXISTS idx_trades_chain_ts ON trades(chain, timestamp);
     CREATE INDEX IF NOT EXISTS idx_trades_pair_id ON trades(pair_id);
+    CREATE INDEX IF NOT EXISTS idx_trades_pair_timestamp ON trades(pair_id, timestamp);
     CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
 
     CREATE TABLE IF NOT EXISTS pairs (
@@ -126,10 +149,15 @@ function createSchema(): void {
       value TEXT NOT NULL
     );
 
-    CREATE INDEX IF NOT EXISTS idx_trades_pair_timestamp ON trades(pair_id, timestamp);
-    CREATE INDEX IF NOT EXISTS idx_trades_chain_timestamp ON trades(chain, timestamp);
-    CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
-    CREATE INDEX IF NOT EXISTS idx_pairs_status ON pairs(status);
+    CREATE TABLE IF NOT EXISTS scanner_heartbeats (
+      chain TEXT PRIMARY KEY,
+      timestamp INTEGER NOT NULL,
+      pools_count INTEGER NOT NULL DEFAULT 0,
+      routes_evaluated INTEGER NOT NULL DEFAULT 0,
+      paper_trades INTEGER NOT NULL DEFAULT 0,
+      uptime_seconds INTEGER NOT NULL DEFAULT 0
+    );
+
   `);
 }
 
@@ -152,24 +180,24 @@ export function insertTrade(trade: Omit<Trade, 'id'>): number {
 
 export function getTradesSince(since: number, chain?: string): Trade[] {
   if (chain) {
-    return getDb()
+    return mapRows<Trade>(getDb()
       .prepare('SELECT * FROM trades WHERE timestamp >= ? AND chain = ? ORDER BY timestamp DESC')
-      .all(since, chain) as Trade[];
+      .all(since, chain) as Record<string, unknown>[]);
   }
-  return getDb()
+  return mapRows<Trade>(getDb()
     .prepare('SELECT * FROM trades WHERE timestamp >= ? ORDER BY timestamp DESC')
-    .all(since) as Trade[];
+    .all(since) as Record<string, unknown>[]);
 }
 
 export function getTradesForPair(pairId: number, since?: number): Trade[] {
   if (since) {
-    return getDb()
+    return mapRows<Trade>(getDb()
       .prepare('SELECT * FROM trades WHERE pair_id = ? AND timestamp >= ? ORDER BY timestamp DESC')
-      .all(pairId, since) as Trade[];
+      .all(pairId, since) as Record<string, unknown>[]);
   }
-  return getDb()
+  return mapRows<Trade>(getDb()
     .prepare('SELECT * FROM trades WHERE pair_id = ? ORDER BY timestamp DESC')
-    .all(pairId) as Trade[];
+    .all(pairId) as Record<string, unknown>[]);
 }
 
 // --- Pairs ---
@@ -219,28 +247,29 @@ export function updatePairKPIs(pairId: number, kpis: Partial<PairKPIs> & { flash
 
 export function getActivePairs(chain?: string): Pair[] {
   if (chain) {
-    return getDb()
+    return mapRows<Pair>(getDb()
       .prepare("SELECT * FROM pairs WHERE status IN ('paper','live','optimized') AND chain = ?")
-      .all(chain) as Pair[];
+      .all(chain) as Record<string, unknown>[]);
   }
-  return getDb()
+  return mapRows<Pair>(getDb()
     .prepare("SELECT * FROM pairs WHERE status IN ('paper','live','optimized')")
-    .all() as Pair[];
+    .all() as Record<string, unknown>[]);
 }
 
 export function getPairsByStatus(status: PairStatus, chain?: string): Pair[] {
   if (chain) {
-    return getDb()
+    return mapRows<Pair>(getDb()
       .prepare('SELECT * FROM pairs WHERE status = ? AND chain = ?')
-      .all(status, chain) as Pair[];
+      .all(status, chain) as Record<string, unknown>[]);
   }
-  return getDb()
+  return mapRows<Pair>(getDb()
     .prepare('SELECT * FROM pairs WHERE status = ?')
-    .all(status) as Pair[];
+    .all(status) as Record<string, unknown>[]);
 }
 
 export function getPairById(pairId: number): Pair | undefined {
-  return getDb().prepare('SELECT * FROM pairs WHERE id = ?').get(pairId) as Pair | undefined;
+  const row = getDb().prepare('SELECT * FROM pairs WHERE id = ?').get(pairId) as Record<string, unknown> | undefined;
+  return row ? mapRow<Pair>(row) : undefined;
 }
 
 // --- Agent Decisions ---
@@ -254,9 +283,9 @@ export function insertAgentDecision(decision: Omit<AgentDecision, 'id'>): number
 }
 
 export function getRecentDecisions(limit: number = 50): AgentDecision[] {
-  return getDb()
+  return mapRows<AgentDecision>(getDb()
     .prepare('SELECT * FROM agent_decisions ORDER BY timestamp DESC LIMIT ?')
-    .all(limit) as AgentDecision[];
+    .all(limit) as Record<string, unknown>[]);
 }
 
 // --- Daily Summary ---
@@ -271,15 +300,16 @@ export function insertDailySummary(summary: DailySummary): void {
 }
 
 export function getDailySummaries(days: number = 30): DailySummary[] {
-  return getDb()
+  return mapRows<DailySummary>(getDb()
     .prepare('SELECT * FROM daily_summary ORDER BY date DESC LIMIT ?')
-    .all(days) as DailySummary[];
+    .all(days) as Record<string, unknown>[]);
 }
 
 export function getDailySummary(date: string): DailySummary | undefined {
-  return getDb()
+  const row = getDb()
     .prepare('SELECT * FROM daily_summary WHERE date = ?')
-    .get(date) as DailySummary | undefined;
+    .get(date) as Record<string, unknown> | undefined;
+  return row ? mapRow<DailySummary>(row) : undefined;
 }
 
 // --- System State ---
@@ -295,4 +325,34 @@ export function setSystemState(key: string, value: string): void {
 
 export function getAllSystemState(): SystemState[] {
   return getDb().prepare('SELECT * FROM system_state').all() as SystemState[];
+}
+
+// --- Scanner Heartbeats ---
+
+export interface HeartbeatData {
+  chain: string;
+  timestamp: number;
+  poolsCount: number;
+  routesEvaluated: number;
+  paperTrades: number;
+  uptimeSeconds: number;
+}
+
+export function upsertHeartbeat(data: HeartbeatData): void {
+  getDb().prepare(`
+    INSERT OR REPLACE INTO scanner_heartbeats (chain, timestamp, pools_count, routes_evaluated, paper_trades, uptime_seconds)
+    VALUES (@chain, @timestamp, @poolsCount, @routesEvaluated, @paperTrades, @uptimeSeconds)
+  `).run(data);
+}
+
+export function getHeartbeats(): HeartbeatData[] {
+  return mapRows<HeartbeatData>(getDb()
+    .prepare('SELECT * FROM scanner_heartbeats').all() as Record<string, unknown>[]);
+}
+
+export function getHeartbeat(chain: string): HeartbeatData | undefined {
+  const row = getDb()
+    .prepare('SELECT * FROM scanner_heartbeats WHERE chain = ?')
+    .get(chain) as Record<string, unknown> | undefined;
+  return row ? mapRow<HeartbeatData>(row) : undefined;
 }

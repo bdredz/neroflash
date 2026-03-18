@@ -12,6 +12,7 @@ import { runAnomalyDetector } from './decisions/anomaly-detector';
 import { runChainAllocator } from './decisions/chain-allocator';
 import { startFactoryMonitors } from './discovery/pool-factory-monitor';
 import { initTelegramBot, sendDailySummary } from './interface/telegram-bot';
+import { runHealthMonitor } from './monitoring/health-monitor';
 
 async function main() {
   console.log('Starting NeroFlash Operations Agent...');
@@ -61,6 +62,15 @@ async function main() {
       runAnomalyDetector();
     } catch (err) {
       console.error('Error in Anomaly Detector:', err);
+    }
+  }, 60 * 1000);
+
+  // Health Monitor: 60s interval (scanner heartbeat checks, graduation alerts)
+  setInterval(() => {
+    try {
+      runHealthMonitor();
+    } catch (err) {
+      console.error('Error in Health Monitor:', err);
     }
   }, 60 * 1000);
 
