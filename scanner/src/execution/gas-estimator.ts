@@ -1,7 +1,14 @@
-import { createPublicClient, formatEther, http, parseGwei } from "viem";
+import {
+  createPublicClient,
+  formatEther,
+  http,
+  parseGwei,
+  type PublicClient
+} from "viem";
 import type { ChainConfig, GasEstimate } from "neroflash-shared";
+import { ETH_PRICE_USD } from "../config/eth-price";
 
-const ETH_PRICE_USD = 3_000;
+const clientCache = new Map<string, PublicClient>();
 
 function getGasLimit(stepCount: number): number {
   if (stepCount <= 2) {
@@ -19,14 +26,25 @@ function getFallbackGasPrice(): bigint {
   return parseGwei(process.env.DEFAULT_GAS_PRICE_GWEI ?? "0.05");
 }
 
+function getPublicClient(chain: ChainConfig): PublicClient {
+  const existing = clientCache.get(chain.name);
+  if (existing) {
+    return existing;
+  }
+
+  const client = createPublicClient({
+    transport: http(chain.httpRpc)
+  });
+  clientCache.set(chain.name, client);
+  return client;
+}
+
 export async function estimateGas(
   chain: ChainConfig,
   stepCount: number
 ): Promise<GasEstimate> {
   try {
-    const publicClient = createPublicClient({
-      transport: http(chain.httpRpc)
-    });
+    const publicClient = getPublicClient(chain);
     const gasPriceWei = await publicClient
       .getGasPrice()
       .catch(() => getFallbackGasPrice());

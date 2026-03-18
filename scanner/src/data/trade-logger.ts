@@ -18,7 +18,7 @@ export interface TradeLogInput {
 export function logTrade(input: TradeLogInput): number {
   return insertTrade({
     chain: input.chain,
-    timestamp: Date.now(),
+    timestamp: Math.floor(Date.now() / 1000),
     pairId: input.route.pairId ?? 0,
     routeType: input.route.type,
     flashAmount: input.route.inputAmount.toString(),

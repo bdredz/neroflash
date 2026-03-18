@@ -236,3 +236,21 @@
 | infra/.env.example | All environment variables |
 | infra/pm2.config.js | Production process config |
 | infra/validate-env.ts | Environment variable validator |
+
+## 2026-03-17 — Scanner Bugfix Assignment
+
+### What changed
+- Fixed scanner trade timestamps to persist Unix seconds in `scanner/src/data/trade-logger.ts`.
+- Centralized `ETH_PRICE_USD` in `scanner/src/config/eth-price.ts` and rewired scanner entry, route finding, gas estimation, and tx building to use it.
+- Added direct-route `pairId` lookup in `scanner/src/core/route-finder.ts`; triangular routes still use `0`.
+- Replaced `minProfit: 0n` with a 50% expected-profit guard in `scanner/src/execution/tx-builder.ts`.
+- Added retry/backoff plus cached RPC clients in `scanner/src/execution/tx-submitter.ts`, and cached public clients in `scanner/src/execution/gas-estimator.ts`.
+
+### Decisions
+- Architecture Map: `PoolMonitor -> PriceRegistry -> RouteFinder -> Profitability -> TxBuilder/TxSubmitter -> TradeLogger/shared DB`.
+- `route-finder` now depends on shared DB pair metadata for direct-route logging, but lookup remains fallback-safe with `0` when no pair matches.
+- Verification was run with explicit Node 22 path because the default Node 25 binary is broken on this machine.
+
+### Gotchas
+- RPC retry currently wraps submission/receipt flow for transient transport errors only; revert-style errors short-circuit.
+- Direct-route `pairId` lookup assumes pool addresses in `pairs` match registry pool addresses exactly.

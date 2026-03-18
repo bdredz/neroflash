@@ -6,7 +6,8 @@ import {
   toEventSelector,
   type Address,
   type Hex,
-  type PublicClient
+  type PublicClient,
+  type WalletClient
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
@@ -30,56 +31,54 @@ export interface SubmitTxData {
 }
 
 const nonceManagers = new Map<string, NonceManager>();
+const publicClients = new Map<string, PublicClient>();
+const walletClients = new Map<string, WalletClient>();
 const ARB_EXECUTED_TOPIC = toEventSelector(
   "ArbExecuted(address,uint256,uint256,uint256,bool)"
 );
+const MAX_RETRIES = 3;
+const BASE_DELAY_MS = 1_000;
 
 export async function submitTransaction(
   txData: SubmitTxData,
   chain: ChainConfig
 ): Promise<TradeResult> {
-  try {
-    const privateKey = getPrivateKey();
-    const account = privateKeyToAccount(privateKey);
-    const publicClient = createPublicClient({
-      transport: http(chain.httpRpc)
-    });
-    const walletClient = createWalletClient({
-      account,
-      transport: http(chain.httpRpc)
-    });
-    const nonceManager = getNonceManager(chain.name, publicClient, account.address);
-    const gasEstimate = await publicClient.estimateGas({
-      account: account.address,
-      to: txData.to,
-      data: txData.data,
-      value: txData.value
-    });
-    const hash = await walletClient.sendTransaction({
-      account,
-      chain: undefined,
-      nonce: await nonceManager.next(),
-      to: txData.to,
-      data: txData.data,
-      value: txData.value,
-      gas: gasEstimate
-    });
-    const receipt = await publicClient.waitForTransactionReceipt({ hash });
-    const actualProfit = extractProfit(receipt.logs);
-    const status = receipt.status === "success" ? "success" : "reverted";
+  return withRetry(async () => {
+    try {
+      const { account, publicClient, walletClient } = getClients(chain);
+      const nonceManager = getNonceManager(chain.name, publicClient, account.address);
+      const gasEstimate = await publicClient.estimateGas({
+        account: account.address,
+        to: txData.to,
+        data: txData.data,
+        value: txData.value
+      });
+      const hash = await walletClient.sendTransaction({
+        account,
+        chain: undefined,
+        nonce: await nonceManager.next(),
+        to: txData.to,
+        data: txData.data,
+        value: txData.value,
+        gas: gasEstimate
+      });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      const actualProfit = extractProfit(receipt.logs);
+      const status = receipt.status === "success" ? "success" : "reverted";
 
-    return {
-      txHash: hash,
-      blockNumber: Number(receipt.blockNumber),
-      status,
-      actualProfit,
-      gasUsed: receipt.gasUsed
-    };
-  } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : "Unknown transaction submission error"
-    );
-  }
+      return {
+        txHash: hash,
+        blockNumber: Number(receipt.blockNumber),
+        status,
+        actualProfit,
+        gasUsed: receipt.gasUsed
+      };
+    } catch (error) {
+      throw new Error(
+        error instanceof Error ? error.message : "Unknown transaction submission error"
+      );
+    }
+  });
 }
 
 function getNonceManager(
@@ -97,6 +96,67 @@ function getNonceManager(
   const nextManager = new NonceManager(publicClient, account);
   nonceManagers.set(key, nextManager);
   return nextManager;
+}
+
+function getClients(chain: ChainConfig): {
+  account: ReturnType<typeof privateKeyToAccount>;
+  publicClient: PublicClient;
+  walletClient: WalletClient;
+} {
+  const privateKey = getPrivateKey();
+  const account = privateKeyToAccount(privateKey);
+
+  if (!publicClients.has(chain.name)) {
+    publicClients.set(
+      chain.name,
+      createPublicClient({ transport: http(chain.httpRpc) })
+    );
+  }
+
+  if (!walletClients.has(chain.name)) {
+    walletClients.set(
+      chain.name,
+      createWalletClient({ account, transport: http(chain.httpRpc) })
+    );
+  }
+
+  return {
+    account,
+    publicClient: publicClients.get(chain.name)!,
+    walletClient: walletClients.get(chain.name)!
+  };
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  retries: number = MAX_RETRIES
+): Promise<T> {
+  let lastError: Error | undefined;
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (isNonRetryable(lastError)) {
+        throw lastError;
+      }
+      if (attempt < retries) {
+        const delay = BASE_DELAY_MS * (2 ** attempt);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  throw lastError ?? new Error("Unknown transaction submission error");
+}
+
+function isNonRetryable(error: Error): boolean {
+  const msg = error.message.toLowerCase();
+  return msg.includes("revert") ||
+    msg.includes("insufficient funds") ||
+    msg.includes("invalid params") ||
+    msg.includes("execution reverted");
 }
 
 function extractProfit(logs: readonly { data: Hex; topics: readonly Hex[] }[]): bigint {

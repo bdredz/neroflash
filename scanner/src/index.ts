@@ -13,6 +13,7 @@ import {
 } from "neroflash-shared";
 import { getChainConfig } from "./config/chains";
 import { getDexConfigByName } from "./config/dexes";
+import { ETH_PRICE_USD } from "./config/eth-price";
 import { checkProfitability } from "./core/profitability";
 import { PoolMonitor } from "./core/pool-monitor";
 import { PriceRegistry } from "./core/price-registry";
@@ -23,7 +24,6 @@ import { estimateGas } from "./execution/gas-estimator";
 import { submitTransaction } from "./execution/tx-submitter";
 
 const logger = pino({ name: "scanner" });
-const ETH_PRICE_USD = 3_000;
 
 let routesEvaluated = 0;
 let paperTradesLogged = 0;

@@ -1,10 +1,10 @@
-import type { PoolState, Route, SwapStep } from "neroflash-shared";
+import { getDb, type PoolState, type Route, type SwapStep } from "neroflash-shared";
 import { getChainConfig } from "../config/chains";
 import { getDexConfigByName } from "../config/dexes";
+import { ETH_PRICE_USD } from "../config/eth-price";
 import { PriceRegistry } from "./price-registry";
 import { simulateV2Swap, simulateV3Swap } from "./swap-simulator";
 
-const ETH_PRICE_USD = 3_000;
 const TRIANGLE_EARLY_EXIT_BPS = 9_900n;
 const BASIS_POINTS = 10_000n;
 
@@ -86,10 +86,11 @@ function buildDirectRoute(
     return undefined;
   }
 
+  const pairId = lookupPairId(entryPool.poolAddress, exitPool.poolAddress);
   return createRoute("direct", flashAmount, weth, secondOutput, [
     buildStep(entryPool, weth, bridgeToken, firstOutput),
     buildStep(exitPool, bridgeToken, weth, secondOutput)
-  ]);
+  ], pairId);
 }
 
 function findTriangularRoutes(
@@ -139,7 +140,7 @@ function findTriangularRoutes(
             buildStep(firstPool, weth, tokenB, firstOutput),
             buildStep(secondPool, tokenB, tokenC, secondOutput),
             buildStep(thirdPool, tokenC, weth, thirdOutput)
-          ])
+          ], 0)
         );
       }
     }
@@ -157,7 +158,8 @@ function createRoute(
   inputAmount: bigint,
   inputToken: string,
   output: bigint,
-  steps: SwapStep[]
+  steps: SwapStep[],
+  pairId: number
 ): Route {
   const profit = output - inputAmount;
   const profitUsd = (Number(profit) / 1e18) * ETH_PRICE_USD;
@@ -170,8 +172,16 @@ function createRoute(
     expectedOutput: output,
     expectedProfitUsd: profitUsd,
     netProfitUsd: profitUsd,
-    pairId: 0
+    pairId
   };
+}
+
+function lookupPairId(poolA: string, poolB: string): number {
+  const db = getDb();
+  const row = db.prepare(
+    "SELECT id FROM pairs WHERE (pool_a_addr = ? AND pool_b_addr = ?) OR (pool_a_addr = ? AND pool_b_addr = ?)"
+  ).get(poolA, poolB, poolB, poolA) as { id: number } | undefined;
+  return row?.id ?? 0;
 }
 
 function buildStep(

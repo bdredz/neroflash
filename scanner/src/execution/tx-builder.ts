@@ -1,10 +1,11 @@
-import { encodeFunctionData, type Address, type Hex } from "viem";
+import { encodeFunctionData, parseEther, type Address, type Hex } from "viem";
 import {
   FlashArbExecutorABI,
   type ArbParams,
   type ChainConfig,
   type Route
 } from "neroflash-shared";
+import { ETH_PRICE_USD } from "../config/eth-price";
 import { getRawApiKey } from "../utils/flash-arb-executor-abi";
 
 export interface BuiltArbTx {
@@ -21,6 +22,7 @@ export function buildArbTx(route: Route, chain: ChainConfig): BuiltArbTx {
     throw new Error(`Missing contractAddress for ${chain.name}`);
   }
 
+  const minProfit = getMinProfit(route.expectedProfitUsd);
   const params = {
     baseToken: route.inputToken as Address,
     amountIn: route.inputAmount,
@@ -32,7 +34,7 @@ export function buildArbTx(route: Route, chain: ChainConfig): BuiltArbTx {
       extraData: step.extraData as Hex,
       amountOutMin: (step.amountOutMin * SLIPPAGE_BPS) / BASIS_POINTS
     })),
-    minProfit: 0n,
+    minProfit,
     deadline: BigInt(Math.floor(Date.now() / 1000) + 120),
     useFlashLoan: true,
     revertOnFailure: true
@@ -47,4 +49,14 @@ export function buildArbTx(route: Route, chain: ChainConfig): BuiltArbTx {
     }),
     value: 0n
   };
+}
+
+function getMinProfit(expectedProfitUsd: number): bigint {
+  if (!Number.isFinite(expectedProfitUsd)) {
+    throw new Error("Invalid expectedProfitUsd");
+  }
+
+  const expectedProfitEth = Math.max(expectedProfitUsd / ETH_PRICE_USD, 0);
+  const expectedProfitWei = parseEther(expectedProfitEth.toFixed(18));
+  return expectedProfitWei / 2n;
 }
