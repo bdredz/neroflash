@@ -140,6 +140,7 @@
 
 ```
 [2026-03-17 08:24 UTC] Agent C: shipped parameter-optimizer.ts, anomaly-detector.ts, chain-allocator.ts
+[2026-03-18 03:25 UTC] Agent C: shipped 5 bug fixes (async, dedupe, try/catch, multi-chain factory, TVL guard) on fix/agent-bugs branch
 ```
 
 ---
