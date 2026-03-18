@@ -25,8 +25,14 @@ export function evaluatePairLifecycle() {
     return;
   }
 
-  const db = getDb();
-  const allPairs = db.prepare('SELECT * FROM pairs WHERE status != ?').all('archived') as Pair[];
+  // Use shared getters (which apply snakeToCamel mapping) instead of raw SELECT *
+  const allPairs: Pair[] = [
+    ...getPairsByStatus('discovered'),
+    ...getPairsByStatus('paper'),
+    ...getPairsByStatus('live'),
+    ...getPairsByStatus('optimized'),
+    ...getPairsByStatus('degraded'),
+  ];
   const now = Math.floor(Date.now() / 1000);
 
   for (const pair of allPairs) {
@@ -60,7 +66,7 @@ export function evaluatePairLifecycle() {
         reasoning = `Recovered to LIVE. winRate: ${kpis.winRate48h.toFixed(2)} (> 0.08)`;
       } else {
         const sevenDaysAgo = now - 7 * 24 * 3600;
-        const stats7d = db.prepare(`
+        const stats7d = getDb().prepare(`
           SELECT 
             COUNT(*) as attempts,
             SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as wins
