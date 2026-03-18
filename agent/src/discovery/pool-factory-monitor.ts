@@ -21,9 +21,9 @@ const FACTORIES: Record<string, { v2?: string; v3?: string }> = {
 
 const CHAIN_MAP = { base, arbitrum, zksync } as const;
 const WS_RPC_KEYS: Record<string, string> = {
-  base: 'BASE_WS_RPC',
-  arbitrum: 'ARB_WS_RPC',
-  zksync: 'ZKSYNC_WS_RPC'
+  base: 'ALCHEMY_BASE_WS',
+  arbitrum: 'ALCHEMY_ARB_WS',
+  zksync: 'ALCHEMY_ZKSYNC_WS'
 };
 
 const PAIR_CREATED_EVENT = parseAbiItem('event PairCreated(address indexed token0, address indexed token1, address pair, uint256)');
