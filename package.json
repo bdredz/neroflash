@@ -6,9 +6,9 @@
   "workspaces": ["shared", "scanner", "agent", "contracts"],
   "scripts": {
     "build": "npm run build:shared && npm run build:scanner && npm run build:agent",
-    "build:shared": "cd shared && ./node_modules/.bin/tsc",
-    "build:scanner": "cd scanner && ./node_modules/.bin/tsc",
-    "build:agent": "cd agent && ./node_modules/.bin/tsc",
+    "build:shared": "tsc --project shared/tsconfig.json",
+    "build:scanner": "tsc --project scanner/tsconfig.json",
+    "build:agent": "tsc --project agent/tsconfig.json",
     "start:base": "node scanner/dist/index.js --chain base",
     "start:arb": "node scanner/dist/index.js --chain arbitrum",
     "start:zksync": "node scanner/dist/index.js --chain zksync",
@@ -19,5 +19,8 @@
     "start:paper": "pm2 start infra/pm2.config.js",
     "stop": "pm2 stop all",
     "logs": "pm2 logs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }
