@@ -13,6 +13,7 @@ import type { Trade } from 'neroflash-shared';
 import logger from '../logger';
 import { calculateSystemKPIs } from '../kpi/engine';
 import { parseScannerHealth } from '../monitoring/scanner-health-types';
+import { runDataAudit, formatAuditReport } from '../monitoring/data-auditor';
 
 const log = logger.child({ component: 'telegram-bot' });
 
@@ -386,6 +387,17 @@ export function initTelegramBot(): Telegraf {
     } catch (err: unknown) {
       log.error({ err }, '/health command failed');
       await ctx.reply('❌ Failed to fetch health data.');
+    }
+  });
+
+  bot.command('audit', async (ctx) => {
+    try {
+      const report = runDataAudit();
+      const message = formatAuditReport(report);
+      await ctx.replyWithMarkdown(message);
+    } catch (err: unknown) {
+      log.error({ err }, '/audit command failed');
+      await ctx.reply('❌ Failed to run data audit.');
     }
   });
 

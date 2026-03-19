@@ -10,6 +10,7 @@ import { runChainAllocator } from './decisions/chain-allocator';
 import { startFactoryMonitors } from './discovery/pool-factory-monitor';
 import { initTelegramBot, sendDailySummary } from './interface/telegram-bot';
 import { runHealthMonitor } from './monitoring/health-monitor';
+import { sendAuditReport } from './monitoring/data-auditor';
 
 async function main() {
   logger.info('Starting NeroFlash Operations Agent...');
@@ -69,24 +70,40 @@ async function main() {
     });
   }, 60 * 1000);
 
-  // Daily Summary check (8am UTC)
-  // Check every hour if it is 8am server time
+  // Data Quality Audit: 7 AM EST = 12:00 UTC
+  // Check every 30 min so we don't miss the hour window
   setInterval(() => {
     const now = new Date();
-    if (now.getUTCHours() === 8) {
-      const today = now.toISOString().slice(0, 10); // YYYY-MM-DD
+    if (now.getUTCHours() === 12 && now.getUTCMinutes() < 30) {
+      const today = now.toISOString().slice(0, 10);
+      const lastSent = getSystemState('audit_last_sent');
+      if (lastSent !== today) {
+        try {
+          sendAuditReport();
+          setSystemState('audit_last_sent', today);
+        } catch (err) {
+          logger.error({ err: err instanceof Error ? err.message : err }, 'Error sending data audit');
+        }
+      }
+    }
+  }, 30 * 60 * 1000);
+
+  // Daily Summary: noon EST = 17:00 UTC
+  setInterval(() => {
+    const now = new Date();
+    if (now.getUTCHours() === 17 && now.getUTCMinutes() < 30) {
+      const today = now.toISOString().slice(0, 10);
       const lastSent = getSystemState('daily_summary_last_sent');
       if (lastSent !== today) {
         try {
           sendDailySummary();
-          // Only mark as sent AFTER successful send — if send throws, retry next hour
           setSystemState('daily_summary_last_sent', today);
         } catch (err) {
           logger.error({ err: err instanceof Error ? err.message : err }, 'Error sending daily summary');
         }
       }
     }
-  }, 60 * 60 * 1000);
+  }, 30 * 60 * 1000);
 
   logger.info('All agent loops started.');
 
