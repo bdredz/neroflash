@@ -7,13 +7,13 @@ export function calculatePairKPIs(pairId: number): PairKPIs {
 
   // 48h stats
   const stats48h = db.prepare(`
-    SELECT 
+    SELECT
       COUNT(*) as attempts,
-      SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as wins,
-      AVG(CASE WHEN status = 'success' THEN actual_pnl ELSE NULL END) as avgProfitPerWin,
+      SUM(CASE WHEN status = 'success' THEN 1 WHEN status = 'paper' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      AVG(CASE WHEN status = 'success' THEN actual_pnl WHEN status = 'paper' AND actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfitPerWin,
       AVG(gas_cost) as avgGasCost
     FROM trades
-    WHERE pair_id = ? AND timestamp >= ? AND status != 'paper'
+    WHERE pair_id = ? AND timestamp >= ?
   `).get(pairId, fortyEightHoursAgo) as { attempts: number; wins: number; avgProfitPerWin: number | null; avgGasCost: number | null };
 
   // Paper trades (status='paper') SHOULD count toward totalReps for pair promotion decisions.
@@ -167,4 +167,69 @@ export function runUpdateKPIsEngine() {
       calculatePairKPIs(pair.id);
     }
   }
+}
+
+export interface CalibrationKPIs {
+  pairId: number;
+  paperWinRate: number;
+  paperEv: number;
+  paperReps: number;
+  liveWinRate: number;
+  liveEv: number;
+  liveReps: number;
+  /** Ratio of live win rate to paper win rate. <1 means paper was optimistic. */
+  calibrationRatio: number;
+}
+
+export function calculateCalibrationKPIs(pairId: number, promotedAt: number): CalibrationKPIs {
+  const db = getDb();
+
+  // Paper period: trades before promotion
+  const paperStats = db.prepare(`
+    SELECT
+      COUNT(*) as attempts,
+      SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfit,
+      AVG(gas_cost) as avgGas
+    FROM trades
+    WHERE pair_id = ? AND timestamp < ? AND status = 'paper'
+  `).get(pairId, promotedAt) as { attempts: number; wins: number; avgProfit: number | null; avgGas: number | null };
+
+  // Live period: trades after promotion (non-paper)
+  const liveStats = db.prepare(`
+    SELECT
+      COUNT(*) as attempts,
+      SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as wins,
+      AVG(CASE WHEN status = 'success' THEN actual_pnl ELSE NULL END) as avgProfit,
+      AVG(gas_cost) as avgGas
+    FROM trades
+    WHERE pair_id = ? AND timestamp >= ? AND status != 'paper'
+  `).get(pairId, promotedAt) as { attempts: number; wins: number; avgProfit: number | null; avgGas: number | null };
+
+  const paperAttempts = paperStats.attempts || 0;
+  const paperWins = paperStats.wins || 0;
+  const paperWinRate = paperAttempts > 0 ? paperWins / paperAttempts : 0;
+  const paperAvgProfit = paperStats.avgProfit || 0;
+  const paperAvgGas = paperStats.avgGas || 0;
+  const paperEv = (paperWinRate * paperAvgProfit) - ((1 - paperWinRate) * paperAvgGas);
+
+  const liveAttempts = liveStats.attempts || 0;
+  const liveWins = liveStats.wins || 0;
+  const liveWinRate = liveAttempts > 0 ? liveWins / liveAttempts : 0;
+  const liveAvgProfit = liveStats.avgProfit || 0;
+  const liveAvgGas = liveStats.avgGas || 0;
+  const liveEv = (liveWinRate * liveAvgProfit) - ((1 - liveWinRate) * liveAvgGas);
+
+  const calibrationRatio = paperWinRate > 0 ? liveWinRate / paperWinRate : 0;
+
+  return {
+    pairId,
+    paperWinRate,
+    paperEv,
+    paperReps: paperAttempts,
+    liveWinRate,
+    liveEv,
+    liveReps: liveAttempts,
+    calibrationRatio
+  };
 }

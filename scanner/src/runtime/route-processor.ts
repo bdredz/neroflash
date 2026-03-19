@@ -5,6 +5,7 @@ import { logTrade } from '../data/trade-logger';
 import { estimateGas } from '../execution/gas-estimator';
 import { buildArbTx } from '../execution/tx-builder';
 import { submitTransaction } from '../execution/tx-submitter';
+import { simulateTransaction } from '../execution/tx-simulator';
 import type { RuntimeHealthTracker } from '../monitoring/runtime-health';
 import { logRouteEvent, logRouteRejection, toUsd } from './route-logging';
 
@@ -19,6 +20,7 @@ export type RouteRejectionReason =
   | 'route_latency_exceeded'
   | 'malformed_pool_state'
   | 'tx_build_failed'
+  | 'simulation_reverted'
   | 'system_paused'
   | 'guardrail_flash_size_exceeded';
 
@@ -132,22 +134,48 @@ export async function processRouteCandidate(
   };
 
   if (paper) {
+    const simStartedAt = Date.now();
+    const simulation = await simulateTransaction(txData, chain);
+    const simLatencyMs = Date.now() - simStartedAt;
+    runtimeHealth.recordRpc(simulation.latencyMs, 'rpc');
+
+    if (!simulation.success) {
+      logRouteRejection(logger, chain.name, route, priceQuote, ['simulation_reverted'], detectedAtMs, simulation.revertReason, {
+        gasCostUsd: gasEstimate.gasCostUsd,
+        flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
+        netProfitUsd: profitability.netProfitUsd,
+        simLatencyMs
+      });
+      runtimeHealth.recordRejection('simulation_reverted');
+    }
+
+    // Record paper trade with simulation result:
+    // - success: actualPnl = expectedPnl (validated by on-chain simulation)
+    // - revert: actualPnl = 0 (trade would have failed)
+    const simActualPnl = simulation.success ? profitability.netProfitUsd : 0;
+
     logTradeSafely(runtimeHealth, () =>
       logTrade({
         chain: chain.name,
         route,
         expectedPnl: profitability.netProfitUsd,
-        actualPnl: 0,
+        actualPnl: simActualPnl,
         gasCost: gasEstimate.gasCostUsd,
         flashFee: toUsd(profitability.flashFee, priceQuote.price),
         txHash: '',
         status: 'paper',
         detectionMs: logContext.detectionLatencyMs,
-        executionMs: 0,
-        blockNumber: 0
+        executionMs: simLatencyMs,
+        blockNumber: Number(simulation.blockNumber)
       })
     );
-    logRouteEvent(logger, 'route_paper_accepted', logContext);
+    logRouteEvent(logger, 'route_paper_accepted', {
+      ...logContext,
+      simulationSuccess: simulation.success,
+      simLatencyMs,
+      simBlockNumber: Number(simulation.blockNumber),
+      ...(simulation.revertReason ? { simRevertReason: simulation.revertReason } : {})
+    });
     runtimeHealth.recordRouteAccepted();
     return 'paper_accepted';
   }
