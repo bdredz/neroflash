@@ -191,7 +191,8 @@ function getPriceRejections(
   priceQuote: PriceQuote,
   priceHealth?: PriceHealthSnapshot
 ): RouteRejectionReason[] {
-  if (priceQuote.freshnessMs > Number(process.env.PRICE_MAX_AGE_MS ?? 15_000)) {
+  // Chainlink L2 heartbeat is ~20-27 min; default must accommodate this
+  if (priceQuote.freshnessMs > Number(process.env.PRICE_MAX_AGE_MS ?? 1_800_000)) {
     return ['stale_price'];
   }
 

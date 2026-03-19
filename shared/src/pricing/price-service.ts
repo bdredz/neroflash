@@ -22,7 +22,9 @@ export class PriceService {
     private readonly oracleConnector: OracleConnector = new OracleConnector(),
     options: PriceServiceOptions = {}
   ) {
-    this.maxAgeMs = options.maxAgeMs ?? Number(process.env.PRICE_MAX_AGE_MS ?? 15_000);
+    // Chainlink L2 feeds (Base/Arbitrum/ZKsync) have a ~20-27 min heartbeat
+    // with 0.5% deviation trigger. Default max age must accommodate this.
+    this.maxAgeMs = options.maxAgeMs ?? Number(process.env.PRICE_MAX_AGE_MS ?? 1_800_000);
     this.allowDegradedFallback =
       options.allowDegradedFallback ??
       process.env.ALLOW_DEGRADED_PRICE_FALLBACK === 'true';
