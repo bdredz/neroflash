@@ -1,6 +1,6 @@
-import { createPublicClient, webSocket, parseAbiItem } from 'viem';
+import { createPublicClient, webSocket, http, parseAbiItem, decodeEventLog, type Chain } from 'viem';
 import { base, arbitrum, zksync } from 'viem/chains';
-import { insertPair } from 'neroflash-shared';
+import { insertPair, getChainConfig } from 'neroflash-shared';
 import logger from '../logger';
 import { filterPool } from './liquidity-filter';
 
@@ -31,6 +31,7 @@ const POOL_CREATED_EVENT = parseAbiItem('event PoolCreated(address indexed token
 
 const MAX_RECONNECT_DELAY_MS = 60_000;
 const INITIAL_RECONNECT_DELAY_MS = 2_000;
+const MAX_LOG_BLOCK_RANGE = 2000n;
 
 // Track liveness per chain — heartbeat check detects stale monitors
 const lastEventTimestamp = new Map<string, number>();
@@ -39,8 +40,103 @@ export function getFactoryMonitorLastEvent(chain: string): number | undefined {
   return lastEventTimestamp.get(chain);
 }
 
+// --- Polling fallback for chains without eth_subscribe (e.g. ZKsync) ---
+const factoryPollTimers = new Map<string, ReturnType<typeof setInterval>>();
+const factoryLastBlock = new Map<string, bigint>();
+
+function startPollingFactoryMonitor(
+  chainName: string,
+  httpRpc: string,
+  viemChain: Chain,
+  factories: { v2?: string; v3?: string }
+): void {
+  const client = createPublicClient({
+    chain: viemChain,
+    transport: http(httpRpc),
+  });
+
+  const poll = async () => {
+    try {
+      const currentBlock = await client.getBlockNumber();
+      const fromBlock = factoryLastBlock.get(chainName);
+
+      if (!fromBlock) {
+        factoryLastBlock.set(chainName, currentBlock);
+        return;
+      }
+
+      if (currentBlock <= fromBlock) return;
+
+      const addresses: `0x${string}`[] = [];
+      if (factories.v2) addresses.push(factories.v2 as `0x${string}`);
+      if (factories.v3) addresses.push(factories.v3 as `0x${string}`);
+
+      if (addresses.length === 0) return;
+
+      const pollFromBlock = fromBlock + 1n;
+      const maxToBlock = pollFromBlock + MAX_LOG_BLOCK_RANGE - 1n;
+      const toBlock = currentBlock < maxToBlock ? currentBlock : maxToBlock;
+
+      const logs = await client.getLogs({
+        address: addresses,
+        fromBlock: pollFromBlock,
+        toBlock,
+      });
+
+      // Only advance to what we actually fetched
+      factoryLastBlock.set(chainName, toBlock);
+
+      for (const logEntry of logs) {
+        try {
+          const addr = logEntry.address.toLowerCase();
+          const isV2 = factories.v2?.toLowerCase() === addr;
+
+          if (isV2) {
+            const decoded = decodeEventLog({
+              abi: [PAIR_CREATED_EVENT],
+              data: logEntry.data,
+              topics: logEntry.topics,
+            });
+            const args = decoded.args as unknown as { token0: string; token1: string; pair: string };
+            if (args.token0 && args.token1 && args.pair) {
+              lastEventTimestamp.set(chainName, Date.now());
+              await processNewPool(chainName, 'v2', args.token0, args.token1, args.pair);
+            }
+          } else {
+            const decoded = decodeEventLog({
+              abi: [POOL_CREATED_EVENT],
+              data: logEntry.data,
+              topics: logEntry.topics,
+            });
+            const args = decoded.args as unknown as { token0: string; token1: string; pool: string };
+            if (args.token0 && args.token1 && args.pool) {
+              lastEventTimestamp.set(chainName, Date.now());
+              await processNewPool(chainName, 'v3', args.token0, args.token1, args.pool);
+            }
+          }
+        } catch (err) {
+          log.error({ chain: chainName, err: err instanceof Error ? err.message : err }, 'Error decoding polled factory log');
+        }
+      }
+    } catch (err) {
+      log.warn({ chain: chainName, err: err instanceof Error ? err.message : err }, 'Factory poll error');
+    }
+  };
+
+  void poll();
+  const timer = setInterval(() => void poll(), 15_000);
+  factoryPollTimers.set(chainName, timer);
+  log.info({ chain: chainName, mode: 'polling' }, 'Factory monitor started');
+}
+
 export async function startFactoryMonitors() {
   for (const [chainName, factories] of Object.entries(FACTORIES)) {
+    const chainConfig = getChainConfig(chainName);
+    if (!chainConfig.supportsSubscriptions) {
+      // Polling chains don't need WS
+      startChainMonitor(chainName, '', factories, 0);
+      continue;
+    }
     const envKey = WS_RPC_KEYS[chainName];
     const wsRpc = envKey ? process.env[envKey] : undefined;
     if (!wsRpc) {
@@ -60,6 +156,16 @@ function startChainMonitor(
 ): void {
   try {
     const viemChain = CHAIN_MAP[chainName as keyof typeof CHAIN_MAP];
+    const chainConfig = getChainConfig(chainName);
+
+    if (!chainConfig.supportsSubscriptions) {
+      startPollingFactoryMonitor(chainName, chainConfig.httpRpc, viemChain, factories);
+      if (reconnectAttempt > 0) {
+        log.info({ chain: chainName, attempt: reconnectAttempt }, 'Factory monitor reconnected (polling)');
+      }
+      return;
+    }
+
     const client = createPublicClient({
       chain: viemChain,
       transport: webSocket(wsRpc, { retryCount: 5 }),

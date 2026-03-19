@@ -4,6 +4,14 @@ import { insertTrade } from "neroflash-shared";
 export interface TradeLogInput {
   chain: string;
   route: Route;
+  routeSource?: Route["source"];
+  fingerprint?: string;
+  brainScore?: number;
+  brainConfidence?: number;
+  brainDecision?: Trade["brainDecision"];
+  brainRegime?: Trade["brainRegime"];
+  routeDecisionId?: number;
+  brainPolicyVersion?: string;
   expectedPnl: number;
   actualPnl: number;
   gasCost: number;
@@ -41,6 +49,14 @@ export function logTrade(input: TradeLogInput): number {
     timestamp: Math.floor(Date.now() / 1000),
     pairId,
     routeType: input.route.type,
+    routeSource: input.routeSource,
+    fingerprint: input.fingerprint,
+    brainScore: input.brainScore,
+    brainConfidence: input.brainConfidence,
+    brainDecision: input.brainDecision,
+    brainRegime: input.brainRegime,
+    routeDecisionId: input.routeDecisionId,
+    brainPolicyVersion: input.brainPolicyVersion,
     flashAmount: input.route.inputAmount.toString(),
     expectedPnl: input.expectedPnl,
     actualPnl: input.actualPnl,

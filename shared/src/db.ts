@@ -10,6 +10,11 @@ import type {
   DailySummary,
   SystemState,
 } from './types';
+import type {
+  RouteDecisionRecord,
+  FingerprintStats,
+  BrainActionRecord,
+} from './brain-types';
 import { DB_PATH } from './constants';
 
 // ---------------------------------------------------------------------------
@@ -158,23 +163,153 @@ function createSchema(): void {
       uptime_seconds INTEGER NOT NULL DEFAULT 0
     );
 
+    CREATE TABLE IF NOT EXISTS route_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp INTEGER NOT NULL,
+      chain TEXT NOT NULL,
+      route_key TEXT NOT NULL DEFAULT '',
+      route_type TEXT NOT NULL,
+      route_source TEXT NOT NULL,
+      pair_id INTEGER NOT NULL DEFAULT 0,
+      fingerprint TEXT NOT NULL,
+      route_family TEXT NOT NULL,
+      features_json TEXT NOT NULL,
+      regime TEXT NOT NULL,
+      brain_score REAL,
+      score_confidence REAL,
+      recommendation TEXT NOT NULL,
+      final_action TEXT NOT NULL,
+      decision_source TEXT NOT NULL DEFAULT 'brain',
+      rejection_reasons_json TEXT NOT NULL,
+      expected_profit_usd REAL NOT NULL,
+      gas_cost_usd REAL NOT NULL,
+      flash_amount TEXT NOT NULL DEFAULT '',
+      policy_version TEXT NOT NULL,
+      explanation_json TEXT NOT NULL,
+      is_exploration INTEGER NOT NULL DEFAULT 0,
+      trade_status TEXT,
+      actual_pnl REAL,
+      evaluated_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_route_decisions_chain_ts ON route_decisions(chain, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_route_decisions_fingerprint_ts ON route_decisions(fingerprint, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_route_decisions_route_family_ts ON route_decisions(route_family, timestamp);
+
+    CREATE TABLE IF NOT EXISTS fingerprint_stats (
+      fingerprint TEXT PRIMARY KEY,
+      chain TEXT NOT NULL,
+      route_family TEXT NOT NULL,
+      attempts_1h INTEGER NOT NULL DEFAULT 0,
+      attempts_24h INTEGER NOT NULL DEFAULT 0,
+      paper_accepts_24h INTEGER NOT NULL DEFAULT 0,
+      live_accepts_24h INTEGER NOT NULL DEFAULT 0,
+      wins_24h INTEGER NOT NULL DEFAULT 0,
+      reverts_24h INTEGER NOT NULL DEFAULT 0,
+      realized_pnl_24h REAL NOT NULL DEFAULT 0,
+      expected_pnl_24h REAL NOT NULL DEFAULT 0,
+      drift_24h REAL NOT NULL DEFAULT 0,
+      avg_confidence REAL NOT NULL DEFAULT 0,
+      score_avg_24h REAL NOT NULL DEFAULT 0,
+      last_seen_at INTEGER NOT NULL DEFAULT 0,
+      quarantine_status TEXT NOT NULL DEFAULT 'clear',
+      quarantine_reason TEXT,
+      quarantine_until INTEGER,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fingerprint_stats_chain ON fingerprint_stats(chain);
+    CREATE INDEX IF NOT EXISTS idx_fingerprint_stats_route_family ON fingerprint_stats(route_family);
+
+    CREATE TABLE IF NOT EXISTS brain_actions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp INTEGER NOT NULL,
+      chain TEXT NOT NULL,
+      action_type TEXT NOT NULL,
+      fingerprint TEXT,
+      route_family TEXT,
+      old_value TEXT NOT NULL,
+      new_value TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      evidence_json TEXT NOT NULL,
+      policy_version TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_brain_actions_chain_ts ON brain_actions(chain, timestamp);
+
   `);
+
+  ensureColumn('trades', 'route_source', 'TEXT');
+  ensureColumn('trades', 'fingerprint', 'TEXT');
+  ensureColumn('trades', 'brain_score', 'REAL');
+  ensureColumn('trades', 'brain_confidence', 'REAL');
+  ensureColumn('trades', 'brain_decision', 'TEXT');
+  ensureColumn('trades', 'brain_regime', 'TEXT');
+  ensureColumn('trades', 'brain_policy_version', 'TEXT');
+  ensureColumn('trades', 'route_decision_id', 'INTEGER');
+
+  ensureColumn('route_decisions', 'route_key', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('route_decisions', 'decision_source', "TEXT NOT NULL DEFAULT 'brain'");
+  ensureColumn('route_decisions', 'flash_amount', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('route_decisions', 'is_exploration', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('route_decisions', 'trade_status', 'TEXT');
+  ensureColumn('route_decisions', 'actual_pnl', 'REAL');
+  ensureColumn('route_decisions', 'evaluated_at', 'INTEGER');
+  ensureColumn('fingerprint_stats', 'quarantine_until', 'INTEGER');
+}
+
+function ensureColumn(
+  table: string,
+  column: string,
+  definition: string
+): void {
+  // Validate identifiers to prevent SQL injection
+  const safeIdentifier = /^[a-z_][a-z0-9_]*$/i;
+  if (!safeIdentifier.test(table) || !safeIdentifier.test(column)) {
+    throw new Error(`Invalid identifier in ensureColumn: table=${table}, column=${column}`);
+  }
+  // definition can include type + constraints like "TEXT DEFAULT ''"
+  const safeDefinition = /^[a-zA-Z0-9_ '(),.]+$/;
+  if (!safeDefinition.test(definition)) {
+    throw new Error(`Invalid column definition in ensureColumn: ${definition}`);
+  }
+  const columns = getDb()
+    .prepare(`PRAGMA table_info(${table})`)
+    .all() as Array<{ name: string }>;
+  const hasColumn = columns.some((item) => item.name === column);
+  if (!hasColumn) {
+    getDb().exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 // --- Trades ---
 
 const _insertTrade = (): Database.Statement =>
   getDb().prepare(`
-    INSERT INTO trades (chain, timestamp, pair_id, route_type, flash_amount,
-      expected_pnl, actual_pnl, gas_cost, flash_fee, tx_hash, status,
-      detection_ms, execution_ms, block_number)
-    VALUES (@chain, @timestamp, @pairId, @routeType, @flashAmount,
-      @expectedPnl, @actualPnl, @gasCost, @flashFee, @txHash, @status,
-      @detectionMs, @executionMs, @blockNumber)
+    INSERT INTO trades (chain, timestamp, pair_id, route_type, route_source,
+      fingerprint, brain_score, brain_confidence, brain_decision, brain_regime,
+      route_decision_id, brain_policy_version, flash_amount, expected_pnl,
+      actual_pnl, gas_cost, flash_fee, tx_hash, status, detection_ms,
+      execution_ms, block_number)
+    VALUES (@chain, @timestamp, @pairId, @routeType, @routeSource,
+      @fingerprint, @brainScore, @brainConfidence, @brainDecision, @brainRegime,
+      @routeDecisionId, @brainPolicyVersion, @flashAmount, @expectedPnl,
+      @actualPnl, @gasCost, @flashFee, @txHash, @status, @detectionMs,
+      @executionMs, @blockNumber)
   `);
 
 export function insertTrade(trade: Omit<Trade, 'id'>): number {
-  const result = _insertTrade().run(trade);
+  const result = _insertTrade().run({
+    ...trade,
+    routeSource: trade.routeSource ?? '',
+    fingerprint: trade.fingerprint ?? '',
+    brainScore: trade.brainScore ?? null,
+    brainConfidence: trade.brainConfidence ?? null,
+    brainDecision: trade.brainDecision ?? '',
+    brainRegime: trade.brainRegime ?? '',
+    routeDecisionId: trade.routeDecisionId ?? null,
+    brainPolicyVersion: trade.brainPolicyVersion ?? '',
+  });
   return result.lastInsertRowid as number;
 }
 
@@ -355,4 +490,330 @@ export function getHeartbeat(chain: string): HeartbeatData | undefined {
     .prepare('SELECT * FROM scanner_heartbeats WHERE chain = ?')
     .get(chain) as Record<string, unknown> | undefined;
   return row ? mapRow<HeartbeatData>(row) : undefined;
+}
+
+// --- Probability Brain ---
+
+const _insertRouteDecision = (): Database.Statement =>
+  getDb().prepare(`
+    INSERT INTO route_decisions (timestamp, chain, pair_id, route_type,
+      route_source, route_key, route_family, fingerprint, features_json,
+      regime, brain_score, score_confidence, recommendation, final_action,
+      decision_source, rejection_reasons_json, expected_profit_usd,
+      gas_cost_usd, flash_amount, policy_version, explanation_json,
+      is_exploration, trade_status, actual_pnl, evaluated_at)
+    VALUES (@timestamp, @chain, @pairId, @routeType, @routeSource, @routeKey,
+      @routeFamily, @fingerprint, @featuresJson, @regime, @brainScore,
+      @scoreConfidence, @recommendedAction, @appliedAction, @decisionSource,
+      @rejectionReasonsJson, @expectedProfitUsd, @gasCostUsd, @flashAmount,
+      @policyVersion, @explanationJson, @isExploration, @tradeStatus,
+      @actualPnl, @evaluatedAt)
+  `);
+
+const ROUTE_DECISION_SELECT = `
+  SELECT
+    id,
+    timestamp,
+    chain,
+    pair_id,
+    route_type,
+    route_source,
+    route_key,
+    route_family,
+    fingerprint,
+    features_json,
+    regime,
+    brain_score,
+    score_confidence,
+    recommendation AS recommended_action,
+    final_action AS applied_action,
+    decision_source,
+    rejection_reasons_json,
+    expected_profit_usd,
+    gas_cost_usd,
+    flash_amount,
+    explanation_json,
+    policy_version,
+    is_exploration,
+    trade_status,
+    actual_pnl,
+    evaluated_at
+  FROM route_decisions
+`;
+
+export function insertRouteDecision(
+  decision: Omit<RouteDecisionRecord, 'id'>
+): number {
+  const result = _insertRouteDecision().run(decision);
+  return result.lastInsertRowid as number;
+}
+
+export function updateRouteDecisionFinalAction(
+  decisionId: number,
+  finalAction: string
+): void {
+  getDb()
+    .prepare('UPDATE route_decisions SET final_action = ? WHERE id = ?')
+    .run(finalAction, decisionId);
+}
+
+export function updateRouteDecisionOutcome(
+  decisionId: number,
+  outcome: { tradeStatus: string; actualPnl: number; evaluatedAt: number }
+): void {
+  getDb().prepare(`
+    UPDATE route_decisions
+    SET trade_status = @tradeStatus,
+        actual_pnl = @actualPnl,
+        evaluated_at = @evaluatedAt
+    WHERE id = @decisionId
+  `).run({ decisionId, ...outcome });
+}
+
+export function getRecentRouteDecisions(
+  limit: number = 100,
+  chain?: string
+): RouteDecisionRecord[] {
+  if (chain) {
+    return mapRows<RouteDecisionRecord>(
+      getDb()
+        .prepare(`${ROUTE_DECISION_SELECT} WHERE chain = ? ORDER BY timestamp DESC LIMIT ?`)
+        .all(chain, limit) as Record<string, unknown>[]
+    );
+  }
+  return mapRows<RouteDecisionRecord>(
+    getDb()
+      .prepare(`${ROUTE_DECISION_SELECT} ORDER BY timestamp DESC LIMIT ?`)
+      .all(limit) as Record<string, unknown>[]
+  );
+}
+
+export function getRouteDecisionsSince(
+  since: number,
+  chain?: string
+): RouteDecisionRecord[] {
+  if (chain) {
+    return mapRows<RouteDecisionRecord>(
+      getDb()
+        .prepare(
+          `${ROUTE_DECISION_SELECT} WHERE timestamp >= ? AND chain = ? ORDER BY timestamp DESC`
+        )
+        .all(since, chain) as Record<string, unknown>[]
+    );
+  }
+  return mapRows<RouteDecisionRecord>(
+    getDb()
+      .prepare(`${ROUTE_DECISION_SELECT} WHERE timestamp >= ? ORDER BY timestamp DESC`)
+      .all(since) as Record<string, unknown>[]
+  );
+}
+
+export function getFingerprintPerformanceRollups(
+  chain: string,
+  since1h: number,
+  since24h: number
+): FingerprintStats[] {
+  return mapRows<FingerprintStats>(
+    getDb().prepare(`
+      SELECT
+        fingerprint,
+        chain,
+        route_family,
+        SUM(CASE WHEN timestamp >= @since1h THEN 1 ELSE 0 END) AS attempts_1h,
+        COUNT(*) AS attempts_24h,
+        SUM(CASE
+          WHEN final_action IN ('accept_paper', 'explore_in_paper_only') THEN 1
+          ELSE 0
+        END) AS paper_accepts_24h,
+        SUM(CASE WHEN final_action = 'accept_live' THEN 1 ELSE 0 END) AS live_accepts_24h,
+        SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) AS wins_24h,
+        SUM(CASE
+          WHEN trade_status IN ('reverted', 'failed', 'paper_reverted', 'build_failed') THEN 1
+          ELSE 0
+        END) AS reverts_24h,
+        COALESCE(SUM(actual_pnl), 0) AS realized_pnl_24h,
+        COALESCE(SUM(expected_profit_usd), 0) AS expected_pnl_24h,
+        COALESCE(AVG(CASE
+          WHEN actual_pnl IS NULL THEN NULL
+          ELSE ABS(expected_profit_usd - actual_pnl)
+        END), 0) AS avg_drift_24h,
+        COALESCE(AVG(brain_score), 0) AS avg_score_24h,
+        COALESCE(AVG(score_confidence), 0) AS avg_confidence_24h,
+        MAX(timestamp) AS last_seen_at,
+        'clear' AS quarantine_status,
+        NULL AS quarantine_reason,
+        NULL AS quarantine_until,
+        CAST(strftime('%s', 'now') AS INTEGER) AS updated_at
+      FROM route_decisions
+      WHERE chain = @chain AND timestamp >= @since24h
+      GROUP BY fingerprint, chain, route_family
+      ORDER BY expected_pnl_24h DESC
+    `).all({ chain, since1h, since24h }) as Record<string, unknown>[]
+  );
+}
+
+export function upsertFingerprintStats(stats: FingerprintStats): void {
+  getDb()
+    .prepare(`
+      INSERT INTO fingerprint_stats (fingerprint, chain, route_family,
+        attempts_1h, attempts_24h, paper_accepts_24h, live_accepts_24h,
+        wins_24h, reverts_24h, realized_pnl_24h, expected_pnl_24h, drift_24h,
+        avg_confidence, score_avg_24h, last_seen_at, quarantine_status,
+        quarantine_reason, quarantine_until, updated_at)
+      VALUES (@fingerprint, @chain, @routeFamily, @attempts1h, @attempts24h,
+        @paperAccepts24h, @liveAccepts24h, @wins24h, @reverts24h,
+        @realizedPnl24h, @expectedPnl24h, @avgDrift24h, @avgConfidence24h,
+        @avgScore24h, @lastSeenAt, @quarantineStatus, @quarantineReason,
+        @quarantineUntil, @updatedAt)
+      ON CONFLICT(fingerprint) DO UPDATE SET
+        chain = excluded.chain,
+        route_family = excluded.route_family,
+        attempts_1h = excluded.attempts_1h,
+        attempts_24h = excluded.attempts_24h,
+        paper_accepts_24h = excluded.paper_accepts_24h,
+        live_accepts_24h = excluded.live_accepts_24h,
+        wins_24h = excluded.wins_24h,
+        reverts_24h = excluded.reverts_24h,
+        realized_pnl_24h = excluded.realized_pnl_24h,
+        expected_pnl_24h = excluded.expected_pnl_24h,
+        drift_24h = excluded.drift_24h,
+        avg_confidence = excluded.avg_confidence,
+        score_avg_24h = excluded.score_avg_24h,
+        last_seen_at = excluded.last_seen_at,
+        quarantine_status = excluded.quarantine_status,
+        quarantine_reason = excluded.quarantine_reason,
+        quarantine_until = excluded.quarantine_until,
+        updated_at = excluded.updated_at
+    `)
+    .run(stats);
+}
+
+export function getFingerprintStats(
+  chain?: string,
+  fingerprint?: string
+): FingerprintStats[] {
+  if (fingerprint) {
+    return mapRows<FingerprintStats>(
+      getDb()
+        .prepare(`
+          SELECT
+            fingerprint,
+            chain,
+            route_family,
+            attempts_1h,
+            attempts_24h,
+            paper_accepts_24h,
+            live_accepts_24h,
+            wins_24h,
+            reverts_24h,
+            realized_pnl_24h,
+            expected_pnl_24h,
+            drift_24h AS avg_drift_24h,
+            score_avg_24h AS avg_score_24h,
+            avg_confidence AS avg_confidence_24h,
+            last_seen_at,
+            quarantine_status,
+            quarantine_reason,
+            quarantine_until,
+            updated_at
+          FROM fingerprint_stats
+          WHERE fingerprint = ?
+        `)
+        .all(fingerprint) as Record<string, unknown>[]
+    );
+  }
+  if (chain) {
+    return mapRows<FingerprintStats>(
+      getDb()
+        .prepare(`
+          SELECT
+            fingerprint,
+            chain,
+            route_family,
+            attempts_1h,
+            attempts_24h,
+            paper_accepts_24h,
+            live_accepts_24h,
+            wins_24h,
+            reverts_24h,
+            realized_pnl_24h,
+            expected_pnl_24h,
+            drift_24h AS avg_drift_24h,
+            score_avg_24h AS avg_score_24h,
+            avg_confidence AS avg_confidence_24h,
+            last_seen_at,
+            quarantine_status,
+            quarantine_reason,
+            quarantine_until,
+            updated_at
+          FROM fingerprint_stats
+          WHERE chain = ?
+          ORDER BY updated_at DESC
+        `)
+        .all(chain) as Record<string, unknown>[]
+    );
+  }
+  return mapRows<FingerprintStats>(
+    getDb()
+      .prepare(`
+        SELECT
+          fingerprint,
+          chain,
+          route_family,
+          attempts_1h,
+          attempts_24h,
+          paper_accepts_24h,
+          live_accepts_24h,
+          wins_24h,
+          reverts_24h,
+          realized_pnl_24h,
+          expected_pnl_24h,
+          drift_24h AS avg_drift_24h,
+          score_avg_24h AS avg_score_24h,
+          avg_confidence AS avg_confidence_24h,
+          last_seen_at,
+          quarantine_status,
+          quarantine_reason,
+          quarantine_until,
+          updated_at
+        FROM fingerprint_stats
+        ORDER BY updated_at DESC
+      `)
+      .all() as Record<string, unknown>[]
+  );
+}
+
+export function insertBrainAction(
+  action: Omit<BrainActionRecord, 'id'>
+): number {
+  const result = getDb()
+    .prepare(`
+      INSERT INTO brain_actions (timestamp, chain, action_type, fingerprint,
+        route_family, old_value, new_value, reason, evidence_json,
+        policy_version)
+      VALUES (@timestamp, @chain, @actionType, @fingerprint, @routeFamily,
+        @oldValue, @newValue, @reason, @evidenceJson, @policyVersion)
+    `)
+    .run(action);
+  return result.lastInsertRowid as number;
+}
+
+export function getRecentBrainActions(
+  limit: number = 100,
+  chain?: string
+): BrainActionRecord[] {
+  if (chain) {
+    return mapRows<BrainActionRecord>(
+      getDb()
+        .prepare(
+          'SELECT * FROM brain_actions WHERE chain = ? ORDER BY timestamp DESC LIMIT ?'
+        )
+        .all(chain, limit) as Record<string, unknown>[]
+    );
+  }
+  return mapRows<BrainActionRecord>(
+    getDb()
+      .prepare('SELECT * FROM brain_actions ORDER BY timestamp DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[]
+  );
 }

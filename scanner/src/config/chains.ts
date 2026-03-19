@@ -18,7 +18,9 @@ export const CHAINS: Record<string, ChainConfig> = {
     usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     blockTimeMs: 200,
     avgGasCostUsd: 0.005,
-    flashLoanFeeBps: 5
+    flashLoanFeeBps: 5,
+    supportsSubscriptions: true,
+    priceMaxAgeMs: 1_800_000 // 30 min — covers 27 min Chainlink heartbeat
   },
   arbitrum: {
     name: "arbitrum",
@@ -30,7 +32,9 @@ export const CHAINS: Record<string, ChainConfig> = {
     usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
     blockTimeMs: 250,
     avgGasCostUsd: 0.01,
-    flashLoanFeeBps: 5
+    flashLoanFeeBps: 5,
+    supportsSubscriptions: true,
+    priceMaxAgeMs: 1_800_000 // 30 min — covers 20 min Chainlink heartbeat
   },
   zksync: {
     name: "zksync",
@@ -42,7 +46,9 @@ export const CHAINS: Record<string, ChainConfig> = {
     usdc: "0x1d17CBcF0D6D143135aE902365D2E5e2A16538D4",
     blockTimeMs: 1500,
     avgGasCostUsd: 0.01,
-    flashLoanFeeBps: 5
+    flashLoanFeeBps: 5,
+    supportsSubscriptions: false,
+    priceMaxAgeMs: 90_000_000 // 25 hours — covers 24h Chainlink heartbeat
   }
 };
 

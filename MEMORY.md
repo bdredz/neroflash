@@ -273,3 +273,21 @@
 ### Gotchas
 - Healthy pricing now depends on configured `CHAINLINK_ETH_USD_FEED_*` env vars; without them, scanner pricing health stays unhealthy unless degraded fallback is explicitly enabled.
 - The price service currently covers wrapped native assets live and stablecoins at parity; broader token pricing is still future work.
+
+## 2026-03-19 — Probability Brain Integrated
+
+### What changed
+- Added shared Probability Brain contracts in `shared/src/brain-types.ts` and extended DB/schema support for `route_decisions`, `fingerprint_stats`, `brain_actions`, and trade-to-decision linkage.
+- Wired scanner hot path to evaluate each profitable route through `scanner/src/brain/probability-brain.ts` before final paper/live acceptance, while preserving shadow and paper-safe modes via policy config.
+- Extended trade logging to persist fingerprint, score, confidence, regime, applied decision, and route-decision linkage for later calibration and review.
+- Enabled periodic scanner-side brain review loops that update fingerprint rollups, quarantine/recovery actions, and `brain_health_*` / `brain_review_*` summaries in `system_state`.
+- Added agent-side parsing/alerts for degraded brain state and new fingerprint quarantines, and kept scanner tests running for both math and brain policy paths.
+
+### Decisions
+- Architecture Map: `PoolMonitor -> PriceRegistry -> PriceService -> RouteFinder -> Profitability -> ProbabilityBrain -> TxBuilder/TxSubmitter -> TradeLogger/shared DB -> KPI/Alerts`.
+- Probability Brain stays deterministic and local-only in the hot path: no network calls, no LLM usage, and policy defaults remain safe through `shadow`/`paper`/`live` modes.
+- Guardrail rejections are recorded into `route_decisions` as explicit brain/guardrail context so paper/live outcomes can be joined back to their decision path.
+
+### Gotchas
+- Brain review/alert quality depends on the scanner staying up long enough to emit `brain_health_*` and `brain_review_*` summaries; a fresh DB will look sparse until routes accumulate.
+- Trade records now carry applied brain metadata; if future migrations touch trade schema again, preserve `route_decision_id`, `brain_score`, `brain_confidence`, and `brain_regime` for KPI continuity.

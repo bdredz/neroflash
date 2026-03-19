@@ -16,6 +16,19 @@ interface RpcState {
   lastUpdated?: number;
 }
 
+export interface RuntimeHealthSnapshot {
+  dbWrite: DbWriteState;
+  price?: PriceHealthSnapshot;
+  rpc: RpcState;
+  routeStats: {
+    detected: number;
+    accepted: number;
+    rejected: number;
+    rejectionReasons: Record<string, number>;
+  };
+  regime: 'normal' | 'price_feed_degraded' | 'rpc_degraded' | 'scanner_degraded' | 'gas_spike' | 'fast_market' | 'dislocated' | 'calm';
+}
+
 export class RuntimeHealthTracker {
   private dbWrite: DbWriteState = { healthy: true };
   private price?: PriceHealthSnapshot;
@@ -66,6 +79,30 @@ export class RuntimeHealthTracker {
       source,
       lastUpdated: Date.now()
     };
+  }
+
+  getSnapshot(): RuntimeHealthSnapshot {
+    return {
+      dbWrite: { ...this.dbWrite },
+      price: this.price ? { ...this.price } : undefined,
+      rpc: { ...this.rpc },
+      routeStats: {
+        detected: this.routeDetected,
+        accepted: this.routeAccepted,
+        rejected: this.routeDetected - this.routeAccepted,
+        rejectionReasons: { ...this.rejectionCounts }
+      },
+      regime: 'normal'
+    };
+  }
+
+  isDegraded(): boolean {
+    return (
+      !this.price?.healthy ||
+      this.price?.degraded === true ||
+      !this.rpc.healthy ||
+      !this.dbWrite.healthy
+    );
   }
 
   writeSummary(chain: ChainConfig, monitor: PoolMonitor): void {

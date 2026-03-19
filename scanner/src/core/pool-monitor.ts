@@ -1,13 +1,23 @@
 import pino, { type Logger } from "pino";
 import {
   createPublicClient,
+  decodeEventLog,
+  http,
   webSocket,
   type Address,
+  type Chain,
   type PublicClient
 } from "viem";
+import { base, arbitrum, zkSync } from "viem/chains";
 import type { ChainConfig, PoolState } from "neroflash-shared";
 import type { DexConfig } from "../config/dexes";
 import { PriceRegistry } from "./price-registry";
+
+const CHAIN_BY_ID: Record<number, Chain> = {
+  [base.id]: base,
+  [arbitrum.id]: arbitrum,
+  [zkSync.id]: zkSync
+};
 
 export interface MonitoredPool {
   poolAddress: string;
@@ -26,6 +36,7 @@ export interface PoolMonitorOptions {
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
+const MAX_LOG_BLOCK_RANGE = 2000n;
 
 export class PoolMonitor {
   private client?: PublicClient;
@@ -41,6 +52,9 @@ export class PoolMonitor {
   private lastPoolUpdateAt?: number;
   private reconnectCount = 0;
   private lastError?: string;
+  private pollTimer?: ReturnType<typeof setInterval>;
+  private lastPolledBlock = 0n;
+  private isPolling = false;
 
   constructor(
     private readonly options: PoolMonitorOptions
@@ -51,7 +65,12 @@ export class PoolMonitor {
 
   async start(): Promise<void> {
     if (this.isRunning) return;
-    if (!this.options.chain.wsRpc) throw new Error(`Missing wsRpc for ${this.options.chain.name}`);
+    if (this.options.chain.supportsSubscriptions && !this.options.chain.wsRpc) {
+      throw new Error(`Missing wsRpc for ${this.options.chain.name}`);
+    }
+    if (!this.options.chain.supportsSubscriptions && !this.options.chain.httpRpc) {
+      throw new Error(`Missing httpRpc for ${this.options.chain.name}`);
+    }
     this.isRunning = true;
     this.connect();
   }
@@ -59,13 +78,16 @@ export class PoolMonitor {
   async stop(): Promise<void> {
     this.isRunning = false;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.pollTimer) clearInterval(this.pollTimer);
     this.cleanup();
   }
 
   async addPool(pool: MonitoredPool): Promise<void> {
     const poolKey = pool.poolAddress.toLowerCase();
     this.pools.set(poolKey, { ...pool, poolAddress: poolKey });
-    if (this.client) this.subscribePool(this.pools.get(poolKey)!);
+    if (this.client && this.options.chain.supportsSubscriptions) {
+      this.subscribePool(this.pools.get(poolKey)!);
+    }
   }
 
   removePool(poolAddress: string): void {
@@ -78,12 +100,34 @@ export class PoolMonitor {
 
   private connect(): void {
     this.cleanup();
-    this.client = createPublicClient({
-      transport: webSocket(this.options.chain.wsRpc)
-    });
-    this.watchHeartbeat();
-    for (const pool of this.pools.values()) this.subscribePool(pool);
-    this.logger.info({ chain: this.options.chain.name, pools: this.pools.size }, "pool monitor connected");
+
+    const viemChain = CHAIN_BY_ID[this.options.chain.chainId];
+
+    if (this.options.chain.supportsSubscriptions) {
+      this.client = createPublicClient({
+        chain: viemChain,
+        transport: webSocket(this.options.chain.wsRpc)
+      });
+      this.watchHeartbeat();
+      for (const pool of this.pools.values()) this.subscribePool(pool);
+    } else {
+      this.client = createPublicClient({
+        chain: viemChain,
+        transport: http(this.options.chain.httpRpc),
+        // Disable getBlockNumber caching — we poll on our own schedule
+        cacheTime: 0
+      });
+      this.startPolling();
+    }
+
+    this.logger.info(
+      {
+        chain: this.options.chain.name,
+        pools: this.pools.size,
+        mode: this.options.chain.supportsSubscriptions ? "websocket" : "polling"
+      },
+      "pool monitor connected"
+    );
   }
 
   private watchHeartbeat(): void {
@@ -97,6 +141,94 @@ export class PoolMonitor {
         this.scheduleReconnect(error);
       }
     });
+  }
+
+  private startPolling(): void {
+    const intervalMs = Math.max(this.options.chain.blockTimeMs, 1000);
+
+    const poll = async (): Promise<void> => {
+      // Prevent concurrent polls — if previous poll is still running, skip
+      if (this.isPolling) return;
+      this.isPolling = true;
+
+      try {
+        if (!this.client || !this.isRunning) return;
+        const currentBlock = await this.client.getBlockNumber();
+
+        if (this.lastPolledBlock === 0n) {
+          this.lastPolledBlock = currentBlock;
+          this.lastBlockAt = Date.now();
+          this.reconnectDelayMs = INITIAL_BACKOFF_MS;
+          this.logger.info(
+            { chain: this.options.chain.name, block: Number(currentBlock) },
+            "polling initialized"
+          );
+          return;
+        }
+
+        // Always update lastBlockAt when we successfully get a block number
+        this.lastBlockAt = Date.now();
+        this.reconnectDelayMs = INITIAL_BACKOFF_MS;
+
+        if (currentBlock <= this.lastPolledBlock) return;
+
+        const addresses = Array.from(this.pools.keys()) as Address[];
+        if (addresses.length === 0) {
+          this.lastPolledBlock = currentBlock;
+          return;
+        }
+
+        const fromBlock = this.lastPolledBlock + 1n;
+        const maxToBlock = fromBlock + MAX_LOG_BLOCK_RANGE - 1n;
+        const toBlock = currentBlock < maxToBlock ? currentBlock : maxToBlock;
+
+        const logs = await this.client.getLogs({
+          address: addresses,
+          fromBlock,
+          toBlock
+        });
+
+        // Only advance to what we actually fetched
+        this.lastPolledBlock = toBlock;
+
+        if (logs.length > 0) {
+          this.logger.debug(
+            { chain: this.options.chain.name, fromBlock: Number(fromBlock), toBlock: Number(toBlock), logCount: logs.length },
+            "poll fetched logs"
+          );
+        }
+
+        for (const log of logs) {
+          const poolKey = log.address.toLowerCase();
+          const pool = this.pools.get(poolKey);
+          if (!pool) continue;
+
+          try {
+            const decoded = decodeEventLog({
+              abi: pool.dex.poolEventAbi,
+              data: log.data,
+              topics: log.topics
+            });
+            // Fire-and-forget: don't let onPoolUpdate block the polling loop
+            void this.handleLogs(pool, [{ args: decoded.args as Record<string, unknown>, transactionHash: log.transactionHash }]);
+          } catch {
+            // Skip logs that don't match the expected event
+          }
+        }
+      } catch (error) {
+        this.reconnectCount += 1;
+        this.lastError = error instanceof Error ? error.message : String(error);
+        this.logger.warn(
+          { chain: this.options.chain.name, error: this.lastError },
+          "polling error"
+        );
+      } finally {
+        this.isPolling = false;
+      }
+    };
+
+    void poll();
+    this.pollTimer = setInterval(() => void poll(), intervalMs);
   }
 
   private subscribePool(pool: MonitoredPool): void {
@@ -184,6 +316,10 @@ export class PoolMonitor {
     this.unwatchers.clear();
     this.heartbeatUnwatch?.();
     this.heartbeatUnwatch = undefined;
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
     this.client = undefined;
   }
 

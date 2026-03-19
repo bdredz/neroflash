@@ -1,4 +1,59 @@
-import { getDb, PairKPIs, ChainKPIs, SystemKPIs, getActivePairs, updatePairKPIs } from 'neroflash-shared';
+import {
+  getDb,
+  type PairKPIs,
+  type ChainKPIs,
+  type SystemKPIs,
+  getActivePairs,
+  getSystemState,
+  setSystemState,
+  updatePairKPIs,
+} from 'neroflash-shared';
+
+interface BrainHealthState {
+  chain: string;
+  mode: 'shadow' | 'paper' | 'live';
+  policyVersion: string;
+  lastReviewAt: number;
+  regime: string;
+  degraded: boolean;
+  activeQuarantines: number;
+  routeDecisions24h: number;
+  reviewIntervalMs: number;
+  lastError?: string;
+}
+
+interface BrainReviewState {
+  chain: string;
+  reviewedAt: number;
+  regime: string;
+  activeQuarantines: number;
+  newlyQuarantined: string[];
+  recoveredFingerprints: string[];
+  degradedRouteFamilies: string[];
+  hotFingerprints: string[];
+}
+
+export interface BrainKPIs {
+  chain: string;
+  decisions24h: number;
+  acceptRate24h: number;
+  paperAcceptRate24h: number;
+  liveAcceptRate24h: number;
+  rejectRate24h: number;
+  quarantineRate24h: number;
+  explorationRate24h: number;
+  avgScore24h: number;
+  avgConfidence24h: number;
+  avgDrift24h: number;
+  activeQuarantines: number;
+  topFingerprint?: string;
+  topFingerprintPnl24h: number;
+  degradedRouteFamilies: string[];
+  policyVersion?: string;
+  mode?: string;
+  regime?: string;
+  lastReviewAt?: number;
+}
 
 export function calculatePairKPIs(pairId: number): PairKPIs {
   const db = getDb();
@@ -160,6 +215,89 @@ export function calculateSystemKPIs(): SystemKPIs {
   };
 }
 
+export function calculateBrainKPIs(chain: string): BrainKPIs {
+  const db = getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const twentyFourHoursAgo = now - 24 * 3600;
+  const decisionStats = db.prepare(`
+    SELECT
+      COUNT(*) as decisions24h,
+      SUM(CASE WHEN final_action IN ('accept_live', 'accept_paper', 'explore_in_paper_only') THEN 1 ELSE 0 END) as accepted24h,
+      SUM(CASE WHEN final_action = 'accept_paper' THEN 1 ELSE 0 END) as paperAccepted24h,
+      SUM(CASE WHEN final_action = 'accept_live' THEN 1 ELSE 0 END) as liveAccepted24h,
+      SUM(CASE WHEN final_action IN ('reject', 'brain_rejected') THEN 1 ELSE 0 END) as rejected24h,
+      SUM(CASE WHEN final_action IN ('quarantine_fingerprint', 'quarantine_route_family') THEN 1 ELSE 0 END) as quarantined24h,
+      SUM(CASE WHEN is_exploration = 1 THEN 1 ELSE 0 END) as exploration24h,
+      AVG(brain_score) as avgScore24h,
+      AVG(score_confidence) as avgConfidence24h,
+      COALESCE(AVG(CASE WHEN actual_pnl IS NULL THEN NULL ELSE ABS(expected_profit_usd - actual_pnl) END), 0) as avgDrift24h
+    FROM route_decisions
+    WHERE chain = ? AND timestamp >= ?
+  `).get(chain, twentyFourHoursAgo) as {
+    decisions24h: number | null;
+    accepted24h: number | null;
+    paperAccepted24h: number | null;
+    liveAccepted24h: number | null;
+    rejected24h: number | null;
+    quarantined24h: number | null;
+    exploration24h: number | null;
+    avgScore24h: number | null;
+    avgConfidence24h: number | null;
+    avgDrift24h: number | null;
+  };
+
+  const fingerprintStats = db.prepare(`
+    SELECT
+      COUNT(*) as activeQuarantines,
+      COALESCE(MAX(CASE WHEN quarantine_status = 'active' THEN realized_pnl_24h ELSE NULL END), 0) as topFingerprintPnl24h
+    FROM fingerprint_stats
+    WHERE chain = ? AND quarantine_status = 'active'
+  `).get(chain) as { activeQuarantines: number | null; topFingerprintPnl24h: number | null };
+
+  const topFingerprintRow = db.prepare(`
+    SELECT fingerprint, route_family as routeFamily, realized_pnl_24h as realizedPnl24h
+    FROM fingerprint_stats
+    WHERE chain = ?
+    ORDER BY realized_pnl_24h DESC, updated_at DESC
+    LIMIT 1
+  `).get(chain) as { fingerprint: string; routeFamily: string; realizedPnl24h: number } | undefined;
+
+  const brainHealth = parseSystemState<BrainHealthState>(getSystemState(`brain_health_${chain}`));
+  const brainReview = parseSystemState<BrainReviewState>(getSystemState(`brain_review_${chain}`));
+  const decisions24h = decisionStats.decisions24h || 0;
+  const accepted24h = decisionStats.accepted24h || 0;
+  const paperAccepted24h = decisionStats.paperAccepted24h || 0;
+  const liveAccepted24h = decisionStats.liveAccepted24h || 0;
+  const rejected24h = decisionStats.rejected24h || 0;
+  const quarantined24h = decisionStats.quarantined24h || 0;
+  const exploration24h = decisionStats.exploration24h || 0;
+  const activeQuarantines = fingerprintStats.activeQuarantines || 0;
+  const summary: BrainKPIs = {
+    chain,
+    decisions24h,
+    acceptRate24h: decisions24h > 0 ? accepted24h / decisions24h : 0,
+    paperAcceptRate24h: decisions24h > 0 ? paperAccepted24h / decisions24h : 0,
+    liveAcceptRate24h: decisions24h > 0 ? liveAccepted24h / decisions24h : 0,
+    rejectRate24h: decisions24h > 0 ? rejected24h / decisions24h : 0,
+    quarantineRate24h: decisions24h > 0 ? quarantined24h / decisions24h : 0,
+    explorationRate24h: decisions24h > 0 ? exploration24h / decisions24h : 0,
+    avgScore24h: decisionStats.avgScore24h || 0,
+    avgConfidence24h: decisionStats.avgConfidence24h || 0,
+    avgDrift24h: decisionStats.avgDrift24h || 0,
+    activeQuarantines,
+    topFingerprint: topFingerprintRow?.fingerprint,
+    topFingerprintPnl24h: fingerprintStats.topFingerprintPnl24h || topFingerprintRow?.realizedPnl24h || 0,
+    degradedRouteFamilies: brainReview?.degradedRouteFamilies ?? [],
+    policyVersion: brainHealth?.policyVersion,
+    mode: brainHealth?.mode,
+    regime: brainHealth?.regime,
+    lastReviewAt: brainHealth?.lastReviewAt
+  };
+
+  setSystemState(`brain_kpis_${chain}`, JSON.stringify(summary));
+  return summary;
+}
+
 export function runUpdateKPIsEngine() {
   const activePairs = getActivePairs();
   for (const pair of activePairs) {
@@ -167,6 +305,7 @@ export function runUpdateKPIsEngine() {
       calculatePairKPIs(pair.id);
     }
   }
+  runUpdateBrainKPIsEngine();
 }
 
 export interface CalibrationKPIs {
@@ -232,4 +371,29 @@ export function calculateCalibrationKPIs(pairId: number, promotedAt: number): Ca
     liveReps: liveAttempts,
     calibrationRatio
   };
+}
+
+function runUpdateBrainKPIsEngine(): void {
+  for (const chain of getBrainChains()) {
+    calculateBrainKPIs(chain);
+  }
+}
+
+function getBrainChains(): string[] {
+  const rows = getDb().prepare(`
+    SELECT chain FROM route_decisions
+    UNION
+    SELECT chain FROM fingerprint_stats
+    ORDER BY chain
+  `).all() as { chain: string }[];
+  return rows.map((row) => row.chain);
+}
+
+function parseSystemState<T>(value?: string): T | undefined {
+  if (!value) return undefined;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return undefined;
+  }
 }

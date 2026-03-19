@@ -15,6 +15,8 @@ export const CHAINS: Record<string, ChainConfig> = {
     blockTimeMs: 200,
     avgGasCostUsd: 0.005,
     flashLoanFeeBps: 5,
+    supportsSubscriptions: true,
+    priceMaxAgeMs: 1_800_000, // 30 min — covers 27 min Chainlink heartbeat
   },
   arbitrum: {
     name: 'arbitrum',
@@ -27,6 +29,8 @@ export const CHAINS: Record<string, ChainConfig> = {
     blockTimeMs: 250,
     avgGasCostUsd: 0.01,
     flashLoanFeeBps: 5,
+    supportsSubscriptions: true,
+    priceMaxAgeMs: 1_800_000, // 30 min — covers 20 min Chainlink heartbeat
   },
   zksync: {
     name: 'zksync',
@@ -39,6 +43,8 @@ export const CHAINS: Record<string, ChainConfig> = {
     blockTimeMs: 1500,
     avgGasCostUsd: 0.01,
     flashLoanFeeBps: 5,
+    supportsSubscriptions: false,
+    priceMaxAgeMs: 90_000_000, // 25 hours — covers 24h Chainlink heartbeat
   },
 };
 
@@ -120,6 +126,10 @@ export const TOKENS: TokenConfig[] = [
   // ZKsync
   { symbol: 'WETH', address: '0x5AEa5775959fBC2557Cc8789bC1bf90A239D9a91', decimals: 18, chainId: 324 },
   { symbol: 'USDC', address: '0x1d17CBcF0D6D143135aE902365D2E5e2A16538D4', decimals: 6, chainId: 324 },
+  { symbol: 'USDC.e', address: '0x3355df6d4c9c3035724fd0e3914de96a5a83aaf4', decimals: 6, chainId: 324 },
+  { symbol: 'USDT', address: '0x493257fD37EDB34451f62EDf8D2a0C418852bA4C', decimals: 6, chainId: 324 },
+  { symbol: 'WBTC', address: '0xBBeB516fb02a01611cBBE0453Fe3c580D7281011', decimals: 8, chainId: 324 },
+  { symbol: 'ZK', address: '0x5A7d6b2F92C77FAD6CCaBD7EE0624E64907Eaf3E', decimals: 18, chainId: 324 },
 ];
 
 // --- Helper Functions ---

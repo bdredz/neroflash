@@ -34,7 +34,8 @@ export class PriceService {
     const cacheKey = this.getCacheKey(chain, 'ETH/USD');
     const cached = this.quotes.get(cacheKey);
     const refreshedCached = cached ? this.refreshQuote(cached) : undefined;
-    if (refreshedCached && refreshedCached.freshnessMs <= this.maxAgeMs) {
+    const chainMaxAge = this.getMaxAgeForChain(chain);
+    if (refreshedCached && refreshedCached.freshnessMs <= chainMaxAge) {
       return this.storeQuote(cacheKey, refreshedCached);
     }
 
@@ -117,7 +118,7 @@ export class PriceService {
 
   isFresh(pair: string, chain: string): boolean {
     const quote = this.quotes.get(this.getCacheKey(chain, pair));
-    return Boolean(quote && this.refreshQuote(quote).freshnessMs <= this.maxAgeMs);
+    return Boolean(quote && this.refreshQuote(quote).freshnessMs <= this.getMaxAgeForChain(chain));
   }
 
   getConfidence(pair: string, chain: string): PriceConfidence | undefined {
@@ -132,7 +133,7 @@ export class PriceService {
       return {
         chain,
         pair,
-        healthy: refreshed.freshnessMs <= this.maxAgeMs && refreshed.confidence !== 'low',
+        healthy: refreshed.freshnessMs <= this.getMaxAgeForChain(chain) && refreshed.confidence !== 'low',
         degraded: refreshed.degraded,
         source: refreshed.source,
         confidence: refreshed.confidence,
@@ -174,7 +175,7 @@ export class PriceService {
     this.health.set(cacheKey, {
       chain: refreshed.chain,
       pair: refreshed.pair,
-      healthy: refreshed.freshnessMs <= this.maxAgeMs && refreshed.confidence !== 'low',
+      healthy: refreshed.freshnessMs <= this.getMaxAgeForChain(refreshed.chain) && refreshed.confidence !== 'low',
       degraded: refreshed.degraded,
       source: refreshed.source,
       confidence: refreshed.confidence,
@@ -216,6 +217,16 @@ export class PriceService {
       low: 1
     };
     return ranking[left] <= ranking[right] ? left : right;
+  }
+
+  /** Returns the chain-specific max age if configured, else the global default. */
+  private getMaxAgeForChain(chain: string): number {
+    try {
+      const config = getChainConfig(chain);
+      return config.priceMaxAgeMs ?? this.maxAgeMs;
+    } catch {
+      return this.maxAgeMs;
+    }
   }
 
   private getSymbol(chain: string, tokenAddress: string): string {

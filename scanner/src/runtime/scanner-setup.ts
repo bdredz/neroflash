@@ -91,8 +91,12 @@ export function validatePairLinkage(chain: string, logger: Logger): void {
   logger.info({ chain, pairs: pairs.length }, 'Pair linkage validation passed — all pairs resolvable');
 }
 
-export function registerShutdown(monitor: PoolMonitor): void {
+export function registerShutdown(
+  monitor: PoolMonitor,
+  onShutdown?: () => void
+): void {
   const shutdown = async (): Promise<void> => {
+    onShutdown?.();
     await monitor.stop();
     closeDatabase();
     process.exit(0);

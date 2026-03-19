@@ -1,4 +1,6 @@
 import { Telegraf, Input } from 'telegraf';
+import { exec } from 'child_process';
+import { promisify } from 'util';
 import {
   getSystemState,
   setSystemState,
@@ -7,7 +9,8 @@ import {
   insertAgentDecision,
   getHeartbeats,
   updatePairStatus,
-  getTradesSince
+  getTradesSince,
+  getChainConfig
 } from 'neroflash-shared';
 import type { Trade } from 'neroflash-shared';
 import logger from '../logger';
@@ -16,6 +19,7 @@ import { parseScannerHealth } from '../monitoring/scanner-health-types';
 import { runDataAudit, formatAuditReport } from '../monitoring/data-auditor';
 
 const log = logger.child({ component: 'telegram-bot' });
+const execAsync = promisify(exec);
 
 function formatUptime(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -27,6 +31,28 @@ function formatUptime(seconds: number): string {
 }
 
 const approvalQueue = new Map<string, { action: string; data: any; timestamp: number; description: string }>();
+
+// Interactive scanner stop state
+interface ScannerStopSession {
+  scanners: { name: string; status: string; pid: number }[];
+  timestamp: number;
+}
+const scannerStopSessions = new Map<string, ScannerStopSession>();
+
+const NUMBER_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
+
+async function getPm2Scanners(): Promise<{ name: string; status: string; pid: number }[]> {
+  try {
+    const { stdout } = await execAsync('pm2 jlist');
+    const processes = JSON.parse(stdout) as { name: string; pm2_env: { status: string }; pid: number }[];
+    return processes
+      .filter(p => p.name.endsWith('-scanner'))
+      .map(p => ({ name: p.name, status: p.pm2_env.status, pid: p.pid }));
+  } catch (err) {
+    log.error({ err: err instanceof Error ? err.message : err }, 'Failed to list PM2 scanners');
+    return [];
+  }
+}
 
 let bot: Telegraf;
 
@@ -367,6 +393,10 @@ export function initTelegramBot(): Telegraf {
           const wsIcon = health.websocket?.connected ? '✅' : '❌';
           msg += `  🔌 WS: ${wsIcon} | ${health.websocket?.reconnectCount ?? 0} reconnects\n`;
 
+          const chainConfig = getChainConfig(chain);
+          const transportMode = chainConfig.supportsSubscriptions ? 'WebSocket' : 'HTTP Poll';
+          msg += `  🔄 Transport: ${transportMode}\n`;
+
           const rpcIcon = health.rpc?.healthy ? '✅' : '⚠️';
           const lat = health.rpc?.lastLatencyMs != null ? `${health.rpc.lastLatencyMs}ms` : '?';
           msg += `  📡 RPC: ${rpcIcon} | ${lat}\n`;
@@ -398,6 +428,113 @@ export function initTelegramBot(): Telegraf {
     } catch (err: unknown) {
       log.error({ err }, '/audit command failed');
       await ctx.reply('❌ Failed to run data audit.');
+    }
+  });
+
+  bot.command('stopscanner', async (ctx) => {
+    try {
+      const scanners = await getPm2Scanners();
+      if (scanners.length === 0) {
+        return ctx.reply('No scanners found in PM2.');
+      }
+
+      const chatId = ctx.chat?.id.toString() ?? '';
+      let msg = '🛑 *Stop Scanner*\nSelect a scanner to stop:\n\n';
+      scanners.forEach((s, i) => {
+        const statusIcon = s.status === 'online' ? '🟢' : s.status === 'stopped' ? '🔴' : '🟡';
+        msg += `${NUMBER_EMOJIS[i]} ${statusIcon} ${s.name} (${s.status})\n`;
+      });
+      msg += '\nReply with the number to stop, or /cancel to abort.';
+
+      scannerStopSessions.set(chatId, { scanners, timestamp: Date.now() });
+      // Auto-expire after 2 minutes
+      setTimeout(() => scannerStopSessions.delete(chatId), 2 * 60 * 1000);
+
+      await ctx.replyWithMarkdown(msg);
+    } catch (err: unknown) {
+      log.error({ err }, '/stopscanner command failed');
+      await ctx.reply('❌ Failed to list scanners.');
+    }
+  });
+
+  bot.command('startscanner', async (ctx) => {
+    try {
+      const scanners = await getPm2Scanners();
+      const stopped = scanners.filter(s => s.status !== 'online');
+      if (stopped.length === 0) {
+        return ctx.reply('All scanners are already running.');
+      }
+
+      let msg = '🟢 *Start Scanner*\nSelect a scanner to start:\n\n';
+      stopped.forEach((s, i) => {
+        msg += `${NUMBER_EMOJIS[i]} 🔴 ${s.name} (${s.status})\n`;
+      });
+      msg += '\nReply with the number to start, or /cancel to abort.';
+
+      const chatId = ctx.chat?.id.toString() ?? '';
+      // Re-use scannerStopSessions with a flag in the name convention
+      scannerStopSessions.set(chatId, { scanners: stopped.map(s => ({ ...s, status: 'start_' + s.status })), timestamp: Date.now() });
+      setTimeout(() => scannerStopSessions.delete(chatId), 2 * 60 * 1000);
+
+      await ctx.replyWithMarkdown(msg);
+    } catch (err: unknown) {
+      log.error({ err }, '/startscanner command failed');
+      await ctx.reply('❌ Failed to list scanners.');
+    }
+  });
+
+  bot.command('cancel', (ctx) => {
+    const chatId = ctx.chat?.id.toString() ?? '';
+    if (scannerStopSessions.has(chatId)) {
+      scannerStopSessions.delete(chatId);
+      ctx.reply('Cancelled.');
+    }
+  });
+
+  // Listen for numeric replies to scanner stop/start sessions
+  bot.on('text', async (ctx, next) => {
+    const chatId = ctx.chat?.id.toString() ?? '';
+    const session = scannerStopSessions.get(chatId);
+
+    if (!session) {
+      return next();
+    }
+
+    const text = ctx.message.text.trim();
+    const num = parseInt(text, 10);
+
+    if (isNaN(num) || num < 1 || num > session.scanners.length) {
+      await ctx.reply(`Please enter a number between 1 and ${session.scanners.length}, or /cancel.`);
+      return;
+    }
+
+    const selected = session.scanners[num - 1];
+    scannerStopSessions.delete(chatId);
+
+    const isStartAction = selected.status.startsWith('start_');
+    const pm2Action = isStartAction ? 'start' : 'stop';
+    const actionVerb = isStartAction ? 'Starting' : 'Stopping';
+    const actionPast = isStartAction ? 'started' : 'stopped';
+
+    try {
+      await ctx.reply(`${actionVerb} ${selected.name}...`);
+      await execAsync(`pm2 ${pm2Action} ${selected.name}`);
+
+      insertAgentDecision({
+        timestamp: Math.floor(Date.now() / 1000),
+        decision: isStartAction ? 'MANUAL_START_SCANNER' : 'MANUAL_STOP_SCANNER',
+        pairId: null,
+        chain: selected.name.replace('-scanner', ''),
+        reasoning: `Scanner ${actionPast} via Telegram /${pm2Action}scanner command`,
+        oldValue: selected.status.replace('start_', ''),
+        newValue: actionPast
+      });
+
+      log.info({ scanner: selected.name, action: pm2Action }, `Scanner ${actionPast} via Telegram`);
+      await ctx.reply(`✅ ${selected.name} ${actionPast}.`);
+    } catch (err: unknown) {
+      log.error({ err: err instanceof Error ? err.message : err, scanner: selected.name }, `Failed to ${pm2Action} scanner`);
+      await ctx.reply(`❌ Failed to ${pm2Action} ${selected.name}. Check logs.`);
     }
   });
 

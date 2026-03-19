@@ -12,6 +12,7 @@ import { PoolMonitor } from "./core/pool-monitor";
 import { PriceRegistry } from "./core/price-registry";
 import { findRoutes } from "./core/route-finder";
 import { PriceService } from "./feeds/price-service";
+import { ProbabilityBrain } from "./brain/probability-brain";
 import { RuntimeHealthTracker } from "./monitoring/runtime-health";
 import { processRouteCandidate } from "./runtime/route-processor";
 import {
@@ -34,6 +35,7 @@ async function main(): Promise<void> {
   const registry = new PriceRegistry();
   const priceService = new PriceService();
   const runtimeHealth = new RuntimeHealthTracker();
+  const brain = new ProbabilityBrain(chain.name, logger);
   let isEvaluating = false;
   const monitor = new PoolMonitor({
     chain,
@@ -50,7 +52,8 @@ async function main(): Promise<void> {
         chain,
         registry,
         priceService,
-        runtimeHealth
+        runtimeHealth,
+        brain
       });
       isEvaluating = false;
     }
@@ -59,8 +62,11 @@ async function main(): Promise<void> {
   initDatabase();
   validatePairLinkage(chain.name, logger);
   seedPools(monitor, chain.name);
-  registerShutdown(monitor);
+  registerShutdown(monitor, () => {
+    brain.stop();
+  });
   await monitor.start();
+  brain.start(() => runtimeHealth.getSnapshot());
 
   const writeHeartbeat = (): void => {
     runtimeHealth.writeSummary(chain, monitor);
@@ -86,9 +92,10 @@ async function evaluateRoutes(
     registry: PriceRegistry;
     priceService: PriceService;
     runtimeHealth: RuntimeHealthTracker;
+    brain: ProbabilityBrain;
   }
 ): Promise<void> {
-  const { paper, chain, registry, priceService, runtimeHealth } = input;
+  const { paper, chain, registry, priceService, runtimeHealth, brain } = input;
   if (getSystemState("system_paused") === "true") {
     return;
   }
@@ -127,7 +134,8 @@ async function evaluateRoutes(
       priceHealth: priceService.getHealth("ETH/USD", chain.name),
       detectedAtMs: startedAt,
       logger,
-      runtimeHealth
+      runtimeHealth,
+      brain
     });
     if (outcome === "paper_accepted") {
       paperTradesLogged += 1;

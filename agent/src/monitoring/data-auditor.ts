@@ -1,4 +1,4 @@
-import { getDb, getActivePairs, getHeartbeats } from 'neroflash-shared';
+import { getDb, getActivePairs, getHeartbeats, getChainConfig } from 'neroflash-shared';
 import { parseScannerHealth } from './scanner-health-types';
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import logger from '../logger';
@@ -143,6 +143,11 @@ function checkWebSocketHealth(): AuditCheck {
   const details: string[] = [];
 
   for (const chain of EXPECTED_CHAINS) {
+    const chainConfig = getChainConfig(chain);
+    if (!chainConfig.supportsSubscriptions) {
+      details.push(`${chain}: HTTP poll (no WS)`);
+      continue;
+    }
     const health = parseScannerHealth(chain);
     if (!health) {
       issues.push(`${chain}: no data`);
@@ -291,15 +296,31 @@ function checkStuckScanners(): AuditCheck {
 
 function checkPoolAvailability(): AuditCheck {
   const issues: string[] = [];
+  const warnings: string[] = [];
   const details: string[] = [];
 
   for (const chain of EXPECTED_CHAINS) {
     const health = parseScannerHealth(chain);
     const pairs = getActivePairs(chain);
+    const chainConfig = getChainConfig(chain);
 
     if (!health) {
       if (pairs.length > 0) {
         issues.push(`${chain}: ${pairs.length} pairs but no scanner health`);
+      }
+      continue;
+    }
+
+    // HTTP-polling chains don't use websocket pool watching — use heartbeat poolsCount instead
+    if (!chainConfig.supportsSubscriptions) {
+      const heartbeats = getHeartbeats();
+      const hb = heartbeats.find(h => h.chain === chain);
+      const poolsCount = hb?.poolsCount ?? 0;
+      if (poolsCount === 0 && pairs.length > 0) {
+        // Scanner may have just started — WARN instead of FAIL
+        warnings.push(`${chain}: 0 pools polled (${pairs.length} pairs configured, HTTP mode — may be starting)`);
+      } else if (poolsCount > 0) {
+        details.push(`${chain}: ${poolsCount} pools polled (${pairs.length} pairs)`);
       }
       continue;
     }
@@ -315,7 +336,10 @@ function checkPoolAvailability(): AuditCheck {
   }
 
   if (issues.length > 0) {
-    return { name: 'Pool availability', severity: 'FAIL', detail: issues.join(', ') };
+    return { name: 'Pool availability', severity: 'FAIL', detail: [...issues, ...warnings].join(', ') };
+  }
+  if (warnings.length > 0) {
+    return { name: 'Pool availability', severity: 'WARN', detail: [...warnings, ...details].join(', ') };
   }
   return { name: 'Pool availability', severity: 'PASS', detail: details.join(', ') };
 }

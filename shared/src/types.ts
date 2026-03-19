@@ -1,3 +1,5 @@
+import type { BrainDecision, BrainRegime } from './brain-types';
+
 // ============================================================
 // NeroFlash Shared Types — Single source of truth for all agents
 // ============================================================
@@ -15,6 +17,9 @@ export interface ChainConfig {
   blockTimeMs: number;
   avgGasCostUsd: number;
   flashLoanFeeBps: number;
+  supportsSubscriptions: boolean;
+  /** Per-chain Chainlink staleness threshold (ms). Falls back to global PRICE_MAX_AGE_MS. */
+  priceMaxAgeMs?: number;
 }
 
 export interface DexConfig {
@@ -102,6 +107,14 @@ export interface Trade {
   timestamp: number;
   pairId: number;
   routeType: RouteType;
+  routeSource?: RouteSource;
+  fingerprint?: string;
+  brainScore?: number;
+  brainConfidence?: number;
+  brainDecision?: BrainDecision;
+  brainRegime?: BrainRegime;
+  routeDecisionId?: number;
+  brainPolicyVersion?: string;
   flashAmount: string; // stored as string for bigint serialization
   expectedPnl: number;
   actualPnl: number;

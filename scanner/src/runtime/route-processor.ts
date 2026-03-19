@@ -1,5 +1,6 @@
-import type { ChainConfig, PriceHealthSnapshot, PriceQuote, Route } from 'neroflash-shared';
+import type { BrainDecision, ChainConfig, PriceHealthSnapshot, PriceQuote, Route } from 'neroflash-shared';
 import type { Logger } from 'pino';
+import { ProbabilityBrain } from '../brain/probability-brain';
 import { checkProfitability } from '../core/profitability';
 import { logTrade } from '../data/trade-logger';
 import { estimateGas } from '../execution/gas-estimator';
@@ -23,9 +24,14 @@ export type RouteRejectionReason =
   | 'simulation_reverted'
   | 'unlinked_pair'
   | 'system_paused'
-  | 'guardrail_flash_size_exceeded';
+  | 'guardrail_flash_size_exceeded'
+  | 'brain_rejected'
+  | 'brain_deprioritized'
+  | 'brain_live_blocked'
+  | 'brain_quarantine';
 
 interface RouteProcessorArgs {
+  brain: ProbabilityBrain;
   chain: ChainConfig;
   paper: boolean;
   route: Route;
@@ -36,22 +42,30 @@ interface RouteProcessorArgs {
   runtimeHealth: RuntimeHealthTracker;
 }
 
+interface RouteLogContext {
+  chain: string;
+  route: Route;
+  priceQuote: PriceQuote;
+  gasCostUsd: number;
+  gasPriceWei: string;
+  flashFeeUsd: number;
+  netProfitUsd: number;
+  detectionLatencyMs: number;
+  builtTx: Record<string, unknown>;
+  brainScore: number;
+  brainConfidence: number;
+  brainDecision: BrainDecision;
+  brainAppliedAction: BrainDecision;
+  brainRegime: string;
+  fingerprint: string;
+}
+
 const MAX_ROUTE_LATENCY_MS = Number(process.env.MAX_ROUTE_LATENCY_MS ?? 5_000);
 
 export async function processRouteCandidate(
   args: RouteProcessorArgs
 ): Promise<'rejected' | 'paper_accepted' | 'live_submitted'> {
-  const {
-    chain,
-    paper,
-    route,
-    priceQuote,
-    priceHealth,
-    detectedAtMs,
-    logger,
-    runtimeHealth
-  } = args;
-
+  const { brain, chain, paper, route, priceQuote, priceHealth, detectedAtMs, logger, runtimeHealth } = args;
   logRouteEvent(logger, 'route_detected', {
     chain: chain.name,
     route,
@@ -60,40 +74,35 @@ export async function processRouteCandidate(
   });
   runtimeHealth.recordRouteDetected();
 
-  const rejectionReasons = getPriceRejections(priceQuote, priceHealth);
-  if (Date.now() - detectedAtMs > MAX_ROUTE_LATENCY_MS) {
-    rejectionReasons.push('route_latency_exceeded');
-  }
-  if (route.expectedProfit <= 0n) {
-    rejectionReasons.push('simulation_incomplete');
-  }
-  if (route.type !== 'triangular' && !route.pairId) {
-    rejectionReasons.push('unlinked_pair');
-  }
-  if (rejectionReasons.length > 0) {
-    logRouteRejection(logger, chain.name, route, priceQuote, rejectionReasons, detectedAtMs);
-    for (const r of rejectionReasons) runtimeHealth.recordRejection(r);
+  const guardrailRejections = getGuardrailRejections(chain, route, priceQuote, priceHealth, detectedAtMs);
+  if (guardrailRejections.length > 0) {
+    brain.recordGuardrailDecision({
+      route,
+      priceQuote,
+      reasons: guardrailRejections,
+      expectedProfitUsd: toUsd(route.expectedProfit, priceQuote.price)
+    });
+    logRouteRejection(logger, chain.name, route, priceQuote, guardrailRejections, detectedAtMs);
+    for (const reason of guardrailRejections) {
+      runtimeHealth.recordRejection(reason);
+    }
     return 'rejected';
   }
 
-  let gasEstimate;
-  try {
-    gasEstimate = await estimateGas(chain, route.steps.length, priceQuote.price);
-    runtimeHealth.recordRpc(gasEstimate.latencyMs, gasEstimate.source);
-  } catch (error) {
-    logRouteRejection(logger, chain.name, route, priceQuote, ['gas_estimate_unavailable'], detectedAtMs, error);
-    runtimeHealth.recordRejection('gas_estimate_unavailable');
-    return 'rejected';
-  }
-
-  if (gasEstimate.source === 'fallback') {
-    logRouteRejection(logger, chain.name, route, priceQuote, ['gas_estimate_unavailable'], detectedAtMs);
-    runtimeHealth.recordRejection('gas_estimate_unavailable');
+  const gasEstimate = await getGasEstimate(chain, route, priceQuote, detectedAtMs, logger, runtimeHealth, brain);
+  if (!gasEstimate) {
     return 'rejected';
   }
 
   const profitability = checkProfitability(route, gasEstimate.gasPriceWei, priceQuote.price);
   if (!profitability.profitable) {
+    brain.recordGuardrailDecision({
+      route,
+      priceQuote,
+      reasons: ['below_min_profit'],
+      expectedProfitUsd: profitability.netProfitUsd,
+      gasCostUsd: gasEstimate.gasCostUsd
+    });
     logRouteRejection(logger, chain.name, route, priceQuote, ['below_min_profit'], detectedAtMs, undefined, {
       gasCostUsd: gasEstimate.gasCostUsd,
       flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
@@ -103,22 +112,58 @@ export async function processRouteCandidate(
     return 'rejected';
   }
 
-  const buildStartedAt = Date.now();
+  const evaluation = brain.evaluate({
+    paper,
+    route,
+    priceQuote,
+    priceHealth,
+    gasEstimate,
+    profitability,
+    detectedAtMs,
+    runtimeSnapshot: runtimeHealth.getSnapshot()
+  });
+  const decisionId = brain.recordDecision({
+    route,
+    evaluation,
+    expectedProfitUsd: profitability.netProfitUsd,
+    gasCostUsd: gasEstimate.gasCostUsd
+  });
+
+  if (shouldRejectFromBrain(evaluation.appliedAction, paper)) {
+    const rejectionReason = getBrainRejectionReason(evaluation.appliedAction, paper);
+    brain.recordOutcome(decisionId, rejectionReason, 0);
+    logRouteRejection(logger, chain.name, route, priceQuote, [rejectionReason], detectedAtMs, undefined, {
+      gasCostUsd: gasEstimate.gasCostUsd,
+      flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
+      netProfitUsd: profitability.netProfitUsd,
+      brainScore: evaluation.score,
+      brainConfidence: evaluation.confidence,
+      brainDecision: evaluation.appliedAction,
+      brainRegime: evaluation.regime,
+      fingerprint: evaluation.fingerprint
+    });
+    runtimeHealth.recordRejection(rejectionReason);
+    return 'rejected';
+  }
+
   let txData;
   try {
     txData = buildArbTx(route, chain);
   } catch (error) {
+    brain.recordOutcome(decisionId, 'build_failed', 0);
     logRouteRejection(logger, chain.name, route, priceQuote, ['tx_build_failed'], detectedAtMs, error, {
       gasCostUsd: gasEstimate.gasCostUsd,
       flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
-      netProfitUsd: profitability.netProfitUsd
+      netProfitUsd: profitability.netProfitUsd,
+      brainScore: evaluation.score,
+      brainConfidence: evaluation.confidence,
+      brainDecision: evaluation.recommendedAction
     });
     runtimeHealth.recordRejection('tx_build_failed');
     return 'rejected';
   }
 
-  const txBuildLatencyMs = Date.now() - buildStartedAt;
-  const logContext = {
+  const logContext: RouteLogContext = {
     chain: chain.name,
     route,
     priceQuote,
@@ -127,118 +172,262 @@ export async function processRouteCandidate(
     flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
     netProfitUsd: profitability.netProfitUsd,
     detectionLatencyMs: Date.now() - detectedAtMs,
-    txBuildLatencyMs,
     builtTx: {
       to: txData.to,
       dataBytes: txData.data.length / 2 - 1,
       ...txData.metadata,
       minProfit: txData.metadata.minProfit.toString(),
       deadline: txData.metadata.deadline.toString()
-    }
+    },
+    brainScore: evaluation.score,
+    brainConfidence: evaluation.confidence,
+    brainDecision: evaluation.recommendedAction,
+    brainAppliedAction: evaluation.appliedAction,
+    brainRegime: evaluation.regime,
+    fingerprint: evaluation.fingerprint
   };
 
   if (paper) {
-    const simStartedAt = Date.now();
-    const simulation = await simulateTransaction(txData, chain);
-    const simLatencyMs = Date.now() - simStartedAt;
-    runtimeHealth.recordRpc(simulation.latencyMs, 'rpc');
-
-    if (!simulation.success) {
-      logRouteRejection(logger, chain.name, route, priceQuote, ['simulation_reverted'], detectedAtMs, simulation.revertReason, {
-        gasCostUsd: gasEstimate.gasCostUsd,
-        flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
-        netProfitUsd: profitability.netProfitUsd,
-        simLatencyMs
-      });
-      runtimeHealth.recordRejection('simulation_reverted');
-    }
-
-    // Record paper trade with simulation result:
-    // - success: actualPnl = expectedPnl (validated by on-chain simulation)
-    // - revert: actualPnl = 0 (trade would have failed)
-    const simActualPnl = simulation.success ? profitability.netProfitUsd : 0;
-
-    logTradeSafely(runtimeHealth, () =>
-      logTrade({
-        chain: chain.name,
-        route,
-        expectedPnl: profitability.netProfitUsd,
-        actualPnl: simActualPnl,
-        gasCost: gasEstimate.gasCostUsd,
-        flashFee: toUsd(profitability.flashFee, priceQuote.price),
-        txHash: '',
-        status: 'paper',
-        detectionMs: logContext.detectionLatencyMs,
-        executionMs: simLatencyMs,
-        blockNumber: Number(simulation.blockNumber)
-      })
-    );
-    logRouteEvent(logger, 'route_paper_accepted', {
-      ...logContext,
-      simulationSuccess: simulation.success,
-      simLatencyMs,
-      simBlockNumber: Number(simulation.blockNumber),
-      ...(simulation.revertReason ? { simRevertReason: simulation.revertReason } : {})
+    return handlePaperRoute({
+      chain,
+      route,
+      txData,
+      priceQuote,
+      profitabilityNetPnl: profitability.netProfitUsd,
+      flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
+      gasCostUsd: gasEstimate.gasCostUsd,
+      detectedAtMs,
+      logger,
+      runtimeHealth,
+      logContext,
+      brain,
+      decisionId,
+      evaluation
     });
-    runtimeHealth.recordRouteAccepted();
-    return 'paper_accepted';
   }
 
-  const executionStartedAt = Date.now();
-  const result = await submitTransaction(txData, chain);
-  logRouteEvent(logger, 'route_live_submitted', {
-    ...logContext,
-    txHash: result.txHash
-  });
-  logTradeSafely(runtimeHealth, () =>
-    logTrade({
-      chain: chain.name,
-      route,
-      expectedPnl: profitability.netProfitUsd,
-      actualPnl: toUsd(result.actualProfit, priceQuote.price),
-      gasCost: gasEstimate.gasCostUsd,
-      flashFee: toUsd(profitability.flashFee, priceQuote.price),
-      txHash: result.txHash,
-      status: result.status,
-      detectionMs: logContext.detectionLatencyMs,
-      executionMs: Date.now() - executionStartedAt,
-      blockNumber: result.blockNumber
-    })
-  );
-  logRouteEvent(
+  return handleLiveRoute({
+    chain,
+    route,
+    txData,
+    priceQuote,
+    profitabilityNetPnl: profitability.netProfitUsd,
+    flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
+    gasCostUsd: gasEstimate.gasCostUsd,
     logger,
-    result.status === 'success' ? 'route_live_confirmed' : 'route_live_reverted',
-    {
-      ...logContext,
-      txHash: result.txHash,
-      actualProfitUsd: toUsd(result.actualProfit, priceQuote.price),
-      status: result.status
+    runtimeHealth,
+    logContext,
+    brain,
+    decisionId,
+    evaluation
+  });
+}
+
+async function getGasEstimate(
+  chain: ChainConfig,
+  route: Route,
+  priceQuote: PriceQuote,
+  detectedAtMs: number,
+  logger: Logger,
+  runtimeHealth: RuntimeHealthTracker,
+  brain: ProbabilityBrain
+) {
+  try {
+    const gasEstimate = await estimateGas(chain, route.steps.length, priceQuote.price);
+    runtimeHealth.recordRpc(gasEstimate.latencyMs, gasEstimate.source);
+    if (gasEstimate.source !== 'rpc') {
+      brain.recordGuardrailDecision({
+        route,
+        priceQuote,
+        reasons: ['gas_estimate_unavailable'],
+        expectedProfitUsd: toUsd(route.expectedProfit, priceQuote.price),
+        gasCostUsd: gasEstimate.gasCostUsd
+      });
+      logRouteRejection(logger, chain.name, route, priceQuote, ['gas_estimate_unavailable'], detectedAtMs);
+      runtimeHealth.recordRejection('gas_estimate_unavailable');
+      return undefined;
     }
+    return gasEstimate;
+  } catch (error) {
+    brain.recordGuardrailDecision({
+      route,
+      priceQuote,
+      reasons: ['gas_estimate_unavailable'],
+      expectedProfitUsd: toUsd(route.expectedProfit, priceQuote.price)
+    });
+    logRouteRejection(logger, chain.name, route, priceQuote, ['gas_estimate_unavailable'], detectedAtMs, error);
+    runtimeHealth.recordRejection('gas_estimate_unavailable');
+    return undefined;
+  }
+}
+
+async function handlePaperRoute(input: {
+  chain: ChainConfig;
+  route: Route;
+  txData: ReturnType<typeof buildArbTx>;
+  priceQuote: PriceQuote;
+  profitabilityNetPnl: number;
+  flashFeeUsd: number;
+  gasCostUsd: number;
+  detectedAtMs: number;
+  logger: Logger;
+  runtimeHealth: RuntimeHealthTracker;
+  logContext: RouteLogContext;
+  brain: ProbabilityBrain;
+  decisionId: number;
+  evaluation: ReturnType<ProbabilityBrain['evaluate']>;
+}): Promise<'paper_accepted'> {
+  const simStartedAt = Date.now();
+  const simulation = await simulateTransaction(input.txData, input.chain);
+  const simLatencyMs = Date.now() - simStartedAt;
+  input.runtimeHealth.recordRpc(simulation.latencyMs, 'rpc');
+
+  if (!simulation.success) {
+    input.brain.recordOutcome(input.decisionId, 'paper_reverted', 0);
+    logRouteRejection(input.logger, input.chain.name, input.route, input.priceQuote, ['simulation_reverted'], input.detectedAtMs, simulation.revertReason, {
+      gasCostUsd: input.gasCostUsd,
+      flashFeeUsd: input.flashFeeUsd,
+      netProfitUsd: input.profitabilityNetPnl,
+      simLatencyMs,
+      brainScore: input.evaluation.score,
+      brainDecision: input.evaluation.appliedAction
+    });
+    input.runtimeHealth.recordRejection('simulation_reverted');
+  }
+
+  const actualPnl = simulation.success ? input.profitabilityNetPnl : 0;
+  logTradeSafely(input.runtimeHealth, () => logTrade({
+    chain: input.chain.name,
+    route: input.route,
+    routeSource: input.route.source,
+    routeDecisionId: input.decisionId,
+    fingerprint: input.evaluation.fingerprint,
+    brainScore: input.evaluation.score,
+    brainConfidence: input.evaluation.confidence,
+    brainDecision: input.evaluation.appliedAction,
+    brainRegime: input.evaluation.regime,
+    brainPolicyVersion: process.env.PROBABILITY_BRAIN_POLICY_VERSION ?? 'brain-v1',
+    expectedPnl: input.profitabilityNetPnl,
+    actualPnl,
+    gasCost: input.gasCostUsd,
+    flashFee: input.flashFeeUsd,
+    txHash: '',
+    status: 'paper',
+    detectionMs: Number(input.logContext.detectionLatencyMs),
+    executionMs: simLatencyMs,
+    blockNumber: Number(simulation.blockNumber)
+  }));
+  if (simulation.success) {
+    input.brain.recordOutcome(input.decisionId, 'paper_success', actualPnl);
+  }
+  logRouteEvent(input.logger, 'route_paper_accepted', {
+    ...input.logContext,
+    simulationSuccess: simulation.success,
+    simLatencyMs,
+    simBlockNumber: Number(simulation.blockNumber),
+    ...(simulation.revertReason ? { simRevertReason: simulation.revertReason } : {})
+  });
+  input.runtimeHealth.recordRouteAccepted();
+  return 'paper_accepted';
+}
+
+async function handleLiveRoute(input: {
+  chain: ChainConfig;
+  route: Route;
+  txData: ReturnType<typeof buildArbTx>;
+  priceQuote: PriceQuote;
+  profitabilityNetPnl: number;
+  flashFeeUsd: number;
+  gasCostUsd: number;
+  logger: Logger;
+  runtimeHealth: RuntimeHealthTracker;
+  logContext: RouteLogContext;
+  brain: ProbabilityBrain;
+  decisionId: number;
+  evaluation: ReturnType<ProbabilityBrain['evaluate']>;
+}): Promise<'live_submitted'> {
+  const executionStartedAt = Date.now();
+  const result = await submitTransaction(input.txData, input.chain);
+  logRouteEvent(input.logger, 'route_live_submitted', { ...input.logContext, txHash: result.txHash });
+  const actualPnl = toUsd(result.actualProfit, input.priceQuote.price);
+  logTradeSafely(input.runtimeHealth, () => logTrade({
+    chain: input.chain.name,
+    route: input.route,
+    routeSource: input.route.source,
+    routeDecisionId: input.decisionId,
+    fingerprint: input.evaluation.fingerprint,
+    brainScore: input.evaluation.score,
+    brainConfidence: input.evaluation.confidence,
+    brainDecision: input.evaluation.appliedAction,
+    brainRegime: input.evaluation.regime,
+    brainPolicyVersion: process.env.PROBABILITY_BRAIN_POLICY_VERSION ?? 'brain-v1',
+    expectedPnl: input.profitabilityNetPnl,
+    actualPnl,
+    gasCost: input.gasCostUsd,
+    flashFee: input.flashFeeUsd,
+    txHash: result.txHash,
+    status: result.status,
+    detectionMs: Number(input.logContext.detectionLatencyMs),
+    executionMs: Date.now() - executionStartedAt,
+    blockNumber: result.blockNumber
+  }));
+  input.brain.recordOutcome(input.decisionId, result.status, actualPnl);
+  logRouteEvent(
+    input.logger,
+    result.status === 'success' ? 'route_live_confirmed' : 'route_live_reverted',
+    { ...input.logContext, txHash: result.txHash, actualProfitUsd: actualPnl, status: result.status }
   );
-  runtimeHealth.recordRouteAccepted();
+  input.runtimeHealth.recordRouteAccepted();
   return 'live_submitted';
 }
 
-function getPriceRejections(
+function getGuardrailRejections(
+  chain: ChainConfig,
+  route: Route,
   priceQuote: PriceQuote,
-  priceHealth?: PriceHealthSnapshot
+  priceHealth: PriceHealthSnapshot | undefined,
+  detectedAtMs: number
 ): RouteRejectionReason[] {
-  // Chainlink L2 heartbeat is ~20-27 min; default must accommodate this
-  if (priceQuote.freshnessMs > Number(process.env.PRICE_MAX_AGE_MS ?? 1_800_000)) {
-    return ['stale_price'];
+  const reasons: RouteRejectionReason[] = [];
+  const chainMaxAge = chain.priceMaxAgeMs ?? Number(process.env.PRICE_MAX_AGE_MS ?? 1_800_000);
+  if (priceQuote.freshnessMs > chainMaxAge) {
+    reasons.push('stale_price');
   }
-
   if (priceQuote.confidence === 'low' || priceHealth?.healthy === false) {
-    return ['low_confidence_price'];
+    reasons.push('low_confidence_price');
   }
-
-  return [];
+  if (Date.now() - detectedAtMs > MAX_ROUTE_LATENCY_MS) {
+    reasons.push('route_latency_exceeded');
+  }
+  if (route.expectedProfit <= 0n) {
+    reasons.push('simulation_incomplete');
+  }
+  if (route.type !== 'triangular' && !route.pairId) {
+    reasons.push('unlinked_pair');
+  }
+  return reasons;
 }
 
-function logTradeSafely(
-  runtimeHealth: RuntimeHealthTracker,
-  writeTrade: () => void
-): void {
+function shouldRejectFromBrain(action: string, paper: boolean): boolean {
+  return paper
+    ? action !== 'accept_paper' && action !== 'explore_in_paper_only'
+    : action !== 'accept_live';
+}
+
+function getBrainRejectionReason(action: string, paper: boolean): RouteRejectionReason {
+  if (!paper && action !== 'accept_live') {
+    return 'brain_live_blocked';
+  }
+  if (action === 'quarantine_fingerprint' || action === 'quarantine_route_family') {
+    return 'brain_quarantine';
+  }
+  if (action === 'deprioritize') {
+    return 'brain_deprioritized';
+  }
+  return 'brain_rejected';
+}
+
+function logTradeSafely(runtimeHealth: RuntimeHealthTracker, writeTrade: () => void): void {
   try {
     writeTrade();
     runtimeHealth.recordDbWrite();

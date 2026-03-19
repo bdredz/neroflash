@@ -1,4 +1,5 @@
 import { sendTelegramMessage } from '../interface/telegram-bot';
+import { parseBrainHealth, parseBrainReview } from './brain-health-types';
 import { parseScannerHealth } from './scanner-health-types';
 
 // ---------------------------------------------------------------------------
@@ -23,7 +24,9 @@ type AlertCondition =
   | 'stuck_loop'
   | 'rpc_degraded'
   | 'db_write_failed'
-  | 'tx_build_failures';
+  | 'tx_build_failures'
+  | 'brain_degraded'
+  | 'brain_quarantine';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -127,6 +130,27 @@ export async function runAlertWatcher(): Promise<void> {
         `Total: ${currentCount}`,
       // Recovery: fires when delta drops below threshold next tick
       `✅ *Tx Build Stabilized: ${chain}*`,
+    );
+
+    const brainHealth = parseBrainHealth(chain);
+    await checkCondition(
+      chain,
+      'brain_degraded',
+      brainHealth?.degraded === true,
+      `🟡 *Probability Brain Degraded: ${chain}*\n` +
+        `Regime: ${brainHealth?.regime ?? 'unknown'}\n` +
+        `Active quarantines: ${brainHealth?.activeQuarantines ?? 0}`,
+      `✅ *Probability Brain Recovered: ${chain}*`,
+    );
+
+    const brainReview = parseBrainReview(chain);
+    await checkCondition(
+      chain,
+      'brain_quarantine',
+      (brainReview?.newlyQuarantined.length ?? 0) > 0,
+      `🟡 *New Fingerprint Quarantine: ${chain}*\n` +
+        `${brainReview?.newlyQuarantined.slice(0, 3).join('\n') ?? ''}`,
+      `✅ *No New Fingerprint Quarantines: ${chain}*`,
     );
   }
 }

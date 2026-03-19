@@ -20,6 +20,11 @@ const V2_SYNC_EVENT = parseAbiItem(
   "event Sync(uint112 reserve0, uint112 reserve1)"
 ) as AbiEvent;
 
+// SyncSwap ClassicPool emits Sync with uint256 reserves (not uint112)
+const SYNCSWAP_SYNC_EVENT = parseAbiItem(
+  "event Sync(uint256 reserve0, uint256 reserve1)"
+) as AbiEvent;
+
 const V3_SWAP_EVENT = parseAbiItem(
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)"
 ) as AbiEvent;
@@ -147,13 +152,13 @@ export const DEXES: DexConfig[] = [
     chainId: 324,
     eventKind: "sync",
     monitorModel: "v2",
-    poolEventAbi: [V2_SYNC_EVENT]
+    poolEventAbi: [SYNCSWAP_SYNC_EVENT]
   }),
   createDex({
     name: "Mute.io",
     type: "v2",
-    routerAddress: getOptionalAddress("MUTE_ZKSYNC_ROUTER"),
-    factoryAddress: getOptionalAddress("MUTE_ZKSYNC_FACTORY"),
+    routerAddress: "0x8B791913eB07C32779a16750e3868aA8495F5964",
+    factoryAddress: "0x40be1cBa6C5B47cDF9da7f963B6F761F4C60627D",
     dexTypeId: 0,
     defaultFeeBps: 30,
     chainId: 324,
@@ -164,10 +169,22 @@ export const DEXES: DexConfig[] = [
   createDex({
     name: "SpaceFi",
     type: "v2",
-    routerAddress: getOptionalAddress("SPACEFI_ZKSYNC_ROUTER"),
-    factoryAddress: getOptionalAddress("SPACEFI_ZKSYNC_FACTORY"),
+    routerAddress: "0xbE7D1FD1f6748bbDefC4fbaCafBb11C6Fc506d1d",
+    factoryAddress: "0x0700fb51560CfC8F896B2c812499D17c5B0bf6A7",
     dexTypeId: 0,
     defaultFeeBps: 30,
+    chainId: 324,
+    eventKind: "sync",
+    monitorModel: "v2",
+    poolEventAbi: [V2_SYNC_EVENT]
+  }),
+  createDex({
+    name: "PancakeSwap V2 (ZKsync)",
+    type: "v2",
+    routerAddress: "0x5aEaF2883FBf30f3D62471154eDa3C0c1b05942d",
+    factoryAddress: "0xd03D8D566183F0086d8D09A84E1e30b58Dd5619d",
+    dexTypeId: 0,
+    defaultFeeBps: 25,
     chainId: 324,
     eventKind: "sync",
     monitorModel: "v2",
