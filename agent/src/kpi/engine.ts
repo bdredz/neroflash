@@ -18,9 +18,9 @@ export function calculatePairKPIs(pairId: number): PairKPIs {
 
   // Paper trades (status='paper') SHOULD count toward totalReps for pair promotion decisions.
   const allRepsObj = db.prepare(`
-    SELECT 
+    SELECT
       COUNT(*) as totalReps,
-      SUM(CASE WHEN status != 'paper' THEN 1 ELSE 0 END) as liveReps
+      COALESCE(SUM(CASE WHEN status != 'paper' THEN 1 ELSE 0 END), 0) as liveReps
     FROM trades
     WHERE pair_id = ?
   `).get(pairId) as { totalReps: number; liveReps: number };

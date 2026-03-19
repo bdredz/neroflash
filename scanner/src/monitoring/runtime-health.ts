@@ -113,5 +113,11 @@ export class RuntimeHealthTracker {
     };
 
     setSystemState(`scanner_health_${chain.name}`, JSON.stringify(summary));
+
+    // Reset interval counters after writing. Each snapshot reflects only the
+    // activity since the previous write (typically 60s), not cumulative totals.
+    this.routeDetected = 0;
+    this.routeAccepted = 0;
+    this.rejectionCounts = {};
   }
 }
