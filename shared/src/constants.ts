@@ -169,6 +169,15 @@ export const FLASH_SIZING = {
   optimized: { minUsd: 20000, maxUsd: 50000, minReps: 200 },
 } as const;
 
+// --- Gas Limits by Route Step Count ---
+// Single source of truth for gas estimation across profitability and gas-estimator.
+
+export function getRouteGasLimit(stepCount: number): number {
+  if (stepCount <= 2) return 300_000;
+  if (stepCount === 3) return 450_000;
+  return 600_000;
+}
+
 // --- Contract DEX Type IDs ---
 
 export const DEX_TYPE = {

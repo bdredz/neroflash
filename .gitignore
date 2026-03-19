@@ -8,3 +8,4 @@ contracts/artifacts/
 contracts/cache/
 contracts/typechain-types/
 *.tsbuildinfo
+.DS_Store

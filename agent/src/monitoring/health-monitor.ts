@@ -6,6 +6,7 @@ import {
   setSystemState,
 } from 'neroflash-shared';
 import { sendTelegramMessage } from '../interface/telegram-bot';
+import { runAlertWatcher } from './alert-watcher';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -182,5 +183,6 @@ export async function runHealthMonitor(): Promise<void> {
     checkScannerHealth(),
     checkPM2DeadMan(),
     checkGraduationProgress(),
+    runAlertWatcher(),
   ]);
 }

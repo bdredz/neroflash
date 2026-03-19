@@ -78,15 +78,19 @@ export interface ArbParams {
 }
 
 export type RouteType = 'direct' | 'triangular' | 'cross-dex-type' | 'stablecoin-micro';
+export type RouteSource = 'onchain_direct' | 'triangular' | 'oracle_staleness';
 
 export interface Route {
   type: RouteType;
+  source: RouteSource;
   steps: SwapStep[];
   inputToken: string;
   inputAmount: bigint;
   expectedOutput: bigint;
-  expectedProfitUsd: number;
-  netProfitUsd: number;
+  expectedProfit: bigint;
+  pairKey: string;
+  poolAddresses: string[];
+  tokenPath: string[];
   pairId?: number;
 }
 
@@ -231,6 +235,8 @@ export interface GasEstimate {
   gasPriceWei: bigint;
   gasLimit: number;
   gasCostUsd: number;
+  latencyMs: number;
+  source: 'rpc' | 'fallback';
 }
 
 // --- Profitability ---

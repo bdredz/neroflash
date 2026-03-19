@@ -1,8 +1,9 @@
-import { createPublicClient, http, erc20Abi } from 'viem';
-import { base, arbitrum, zksync } from 'viem/chains';
+import { createPublicClient, erc20Abi, formatEther, http } from 'viem';
+import { getChainConfig, PriceService } from 'neroflash-shared';
 import logger from '../logger';
 
 const log = logger.child({ component: 'liquidity-filter' });
+const priceService = new PriceService();
 
 const KNOWN_TOKENS_BASE = [
   '0x4200000000000000000000000000000000000006', // WETH
@@ -32,22 +33,34 @@ export async function filterPool(chain: string, poolAddr: string, type: 'v2'|'v3
 }
 
 async function estimateTvl(chain: string, poolAddr: string, t0: string, t1: string): Promise<number> {
-  const httpRpc = process.env.BASE_HTTP_RPC;
-  if (!httpRpc) return 51000; // Stub
-
   try {
-    const client = createPublicClient({ chain: base, transport: http(httpRpc) });
-    // Check WETH balance as proxy
-    let bal = 0n;
-    if (t0 === KNOWN_TOKENS_BASE[0]) {
-      bal = await client.readContract({ address: t0 as `0x${string}`, abi: erc20Abi, functionName: 'balanceOf', args: [poolAddr as `0x${string}`] });
-    } else if (t1 === KNOWN_TOKENS_BASE[0]) {
-      bal = await client.readContract({ address: t1 as `0x${string}`, abi: erc20Abi, functionName: 'balanceOf', args: [poolAddr as `0x${string}`] });
+    const chainConfig = getChainConfig(chain);
+    const ethQuote = await priceService.getEthUsd(chain);
+    if (!ethQuote || ethQuote.confidence === 'low' || ethQuote.degraded) {
+      return 0;
     }
-    
-    // Convert wei to ether roughly * 3000 (ETH price)
-    const reserveEth = Number(bal) / 1e18;
-    return reserveEth * 3000 * 2; // Approximate pool size
+
+    const client = createPublicClient({
+      transport: http(chainConfig.httpRpc)
+    });
+    const wrappedNative = chainConfig.weth.toLowerCase();
+    const reserveToken = t0.toLowerCase() === wrappedNative
+      ? t0
+      : t1.toLowerCase() === wrappedNative
+        ? t1
+        : undefined;
+    if (!reserveToken) {
+      return 0;
+    }
+
+    const balance = await client.readContract({
+      address: reserveToken as `0x${string}`,
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [poolAddr as `0x${string}`]
+    });
+
+    return Number(formatEther(balance)) * ethQuote.price * 2;
   } catch (err) {
     log.error({ chain, poolAddr, err: err instanceof Error ? err.message : err }, 'Liquidity filter TVL estimation failed');
     return 0;

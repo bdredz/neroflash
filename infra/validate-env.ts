@@ -27,6 +27,9 @@ requireVar('ALCHEMY_BASE_HTTP', 'HTTP RPC for Base transactions');
 // Critical for execution
 warnVar('DEPLOYER_PRIVATE_KEY', 'Wallet key for tx submission (not needed for paper mode)');
 warnVar('CONTRACT_BASE', 'Deployed contract address on Base');
+warnVar('CHAINLINK_ETH_USD_FEED_BASE', 'Base ETH/USD feed address for live pricing');
+warnVar('CHAINLINK_ETH_USD_FEED_ARBITRUM', 'Arbitrum ETH/USD feed address for live pricing');
+warnVar('CHAINLINK_ETH_USD_FEED_ZKSYNC', 'ZKsync ETH/USD feed address for live pricing');
 
 // Telegram
 warnVar('TELEGRAM_BOT_TOKEN', 'Telegram bot token for alerts');

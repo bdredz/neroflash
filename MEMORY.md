@@ -211,8 +211,8 @@
 [2026-03-17] ISSUE: Base deployment blocked — FLASH_API_KEY, BASE_RPC_URL, DEPLOYER_PRIVATE_KEY not set — OPEN
 [2026-03-17] NOTE: Must use Node <=24 for better-sqlite3 native compilation — ACTIVE
 [2026-03-17] NOTE: V3 swap simulator uses spot-price approximation (no tick traversal) — acceptable for paper, needs upgrade for live — TRACKED
-[2026-03-17] NOTE: tx-builder passes minProfit: 0n — must be fixed before live trading — TRACKED
-[2026-03-17] NOTE: ETH_PRICE_USD hardcoded at $3000 in 3 scanner files — should centralize — TRACKED
+[2026-03-17] NOTE: tx-builder passes minProfit: 0n — must be fixed before live trading — RESOLVED (minProfit now 50% of expectedProfit)
+[2026-03-17] NOTE: ETH_PRICE_USD hardcoded at $3000 in 3 scanner files — should centralize — RESOLVED (replaced by PriceService with Chainlink oracle; env fallback is explicit degraded-only)
 [2026-03-17] NOTE: Architecture: PoolMonitor -> PriceRegistry -> RouteFinder/Profitability -> TxBuilder/TxSubmitter -> TradeLogger/shared DB
 ```
 
@@ -242,7 +242,7 @@
 
 ### What changed
 - Fixed scanner trade timestamps to persist Unix seconds in `scanner/src/data/trade-logger.ts`.
-- Centralized `ETH_PRICE_USD` in `scanner/src/config/eth-price.ts` and rewired scanner entry, route finding, gas estimation, and tx building to use it.
+- Centralized ETH pricing into `shared/src/pricing/price-service.ts` with Chainlink oracle connector (replaced deleted `scanner/src/config/eth-price.ts`).
 - Added direct-route `pairId` lookup in `scanner/src/core/route-finder.ts`; triangular routes still use `0`.
 - Replaced `minProfit: 0n` with a 50% expected-profit guard in `scanner/src/execution/tx-builder.ts`.
 - Added retry/backoff plus cached RPC clients in `scanner/src/execution/tx-submitter.ts`, and cached public clients in `scanner/src/execution/gas-estimator.ts`.
@@ -255,3 +255,21 @@
 ### Gotchas
 - RPC retry currently wraps submission/receipt flow for transient transport errors only; revert-style errors short-circuit.
 - Direct-route `pairId` lookup assumes pool addresses in `pairs` match registry pool addresses exactly.
+
+## 2026-03-19 — Phase 1 Pricing And Fidelity
+
+### What changed
+- Added shared pricing modules for quote types, token mapping, oracle reads, and price-service caching/fallback behavior.
+- Refactored scanner route economics to use live ETH/USD quotes from PriceService (Chainlink oracle with explicit degraded fallback).
+- Unified paper/live execution so paper mode now builds the same calldata and tx metadata before diverging at submission.
+- Added structured route decision logging with rejection reasons and built-tx metadata, plus scanner health summaries in `system_state`.
+- Updated `agent/src/discovery/liquidity-filter.ts` to use live ETH pricing and correct chain RPC config instead of hardcoded `3000`.
+
+### Decisions
+- Architecture Map: `PoolMonitor -> PriceRegistry -> PriceService -> RouteFinder -> Profitability -> TxBuilder/TxSubmitter -> TradeLogger/shared DB`.
+- Degraded ETH/USD fallback remains env-driven only; fallback quotes are marked low-confidence and fail closed for route execution.
+- Gas-price fallback is now surfaced as degraded RPC health and treated as a rejection path rather than a silent economic assumption.
+
+### Gotchas
+- Healthy pricing now depends on configured `CHAINLINK_ETH_USD_FEED_*` env vars; without them, scanner pricing health stays unhealthy unless degraded fallback is explicitly enabled.
+- The price service currently covers wrapped native assets live and stablecoins at parity; broader token pricing is still future work.

@@ -1,5 +1,6 @@
 import { formatEther } from "viem";
 import {
+  getRouteGasLimit,
   MIN_PROFIT_USD,
   type ProfitabilityResult,
   type Route
@@ -7,10 +8,6 @@ import {
 
 const FLASH_FEE_BPS = 5n;
 const BASIS_POINTS = 10_000n;
-
-function getGasUnits(stepCount: number): bigint {
-  return BigInt(stepCount <= 2 ? 300_000 : 450_000);
-}
 
 function toUsd(amountWei: bigint, ethPriceUsd: number): number {
   return Number(formatEther(amountWei)) * ethPriceUsd;
@@ -21,12 +18,9 @@ export function checkProfitability(
   gasPriceWei: bigint,
   ethPriceUsd: number
 ): ProfitabilityResult {
-  const grossProfit =
-    route.expectedOutput > route.inputAmount
-      ? route.expectedOutput - route.inputAmount
-      : 0n;
+  const grossProfit = route.expectedProfit;
   const flashFee = (route.inputAmount * FLASH_FEE_BPS) / BASIS_POINTS;
-  const gasCostWei = gasPriceWei * getGasUnits(route.steps.length);
+  const gasCostWei = gasPriceWei * BigInt(getRouteGasLimit(route.steps.length));
   const netProfitUsd =
     toUsd(grossProfit, ethPriceUsd) -
     toUsd(flashFee, ethPriceUsd) -

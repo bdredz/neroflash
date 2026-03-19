@@ -12,6 +12,7 @@ import {
 import type { Trade } from 'neroflash-shared';
 import logger from '../logger';
 import { calculateSystemKPIs } from '../kpi/engine';
+import { parseScannerHealth } from '../monitoring/scanner-health-types';
 
 const log = logger.child({ component: 'telegram-bot' });
 
@@ -345,7 +346,7 @@ export function initTelegramBot(): Telegraf {
       for (const chain of chains) {
         const hb = heartbeats.find(h => h.chain === chain);
         if (!hb) {
-          msg += `${chain}: ⚪ No data\n`;
+          msg += `${chain}: ⚪ No data\n\n`;
           continue;
         }
         const ageSec = now - hb.timestamp;
@@ -353,13 +354,98 @@ export function initTelegramBot(): Telegraf {
         const icon = isHealthy ? '🟢' : '🔴';
         const ageStr = ageSec < 60 ? `${ageSec}s ago` : `${Math.floor(ageSec / 60)}m ago`;
         const uptime = formatUptime(hb.uptimeSeconds);
-        msg += `${icon} ${chain}: ${ageStr} | ${hb.poolsCount} pools | ${hb.routesEvaluated} routes | up ${uptime}\n`;
+        msg += `${icon} *${chain}*: ${ageStr} | ${hb.poolsCount} pools | up ${uptime}\n`;
+
+        const health = parseScannerHealth(chain);
+        if (health) {
+          const pIcon = health.price?.healthy ? '✅' : '⚠️';
+          const pSrc = health.price?.source ?? '?';
+          const pConf = health.price?.confidence ?? '?';
+          msg += `  💰 Price: ${pIcon} ${pSrc} | ${pConf} conf\n`;
+
+          const wsIcon = health.websocket?.connected ? '✅' : '❌';
+          msg += `  🔌 WS: ${wsIcon} | ${health.websocket?.reconnectCount ?? 0} reconnects\n`;
+
+          const rpcIcon = health.rpc?.healthy ? '✅' : '⚠️';
+          const lat = health.rpc?.lastLatencyMs != null ? `${health.rpc.lastLatencyMs}ms` : '?';
+          msg += `  📡 RPC: ${rpcIcon} | ${lat}\n`;
+
+          msg += `  💾 DB: ${health.dbWrite?.healthy ? '✅' : '❌'}\n`;
+
+          if (health.routeStats) {
+            msg += `  📊 Routes: ${health.routeStats.detected} eval | ${health.routeStats.accepted} accepted | ${health.routeStats.rejected} rejected\n`;
+          }
+          if (health.stuckLoop) {
+            msg += `  🔴 STUCK LOOP detected\n`;
+          }
+        }
+        msg += '\n';
       }
 
       await ctx.replyWithMarkdown(msg);
     } catch (err: unknown) {
       log.error({ err }, '/health command failed');
       await ctx.reply('❌ Failed to fetch health data.');
+    }
+  });
+
+  bot.command('paper', async (ctx) => {
+    try {
+      const heartbeats = getHeartbeats();
+      const db = getDb();
+      const now = Math.floor(Date.now() / 1000);
+      const since24h = now - 24 * 3600;
+      const chains = ['base', 'arbitrum', 'zksync'];
+
+      let msg = '📋 *Paper Trading KPIs (24h)*\n\n';
+
+      for (const chain of chains) {
+        const hb = heartbeats.find(h => h.chain === chain);
+        const health = parseScannerHealth(chain);
+        msg += `*${chain}*\n`;
+
+        if (!hb && !health) {
+          msg += '  ⚪ No data\n\n';
+          continue;
+        }
+
+        if (hb) {
+          msg += `  Routes evaluated: ${hb.routesEvaluated}\n`;
+          msg += `  Paper accepted: ${hb.paperTrades}\n`;
+          const rejRate = hb.routesEvaluated > 0
+            ? ((1 - hb.paperTrades / hb.routesEvaluated) * 100).toFixed(1)
+            : '0.0';
+          msg += `  Rejection rate: ${rejRate}%\n`;
+        }
+
+        const paperRow = db.prepare(`
+          SELECT COUNT(*) as cnt, AVG(detection_ms) as avgDet, AVG(expected_pnl) as avgEv
+          FROM trades WHERE chain = ? AND status = 'paper' AND timestamp >= ?
+        `).get(chain, since24h) as { cnt: number; avgDet: number | null; avgEv: number | null };
+
+        if (paperRow.cnt > 0) {
+          msg += `  Avg detection latency: ${paperRow.avgDet?.toFixed(0) ?? '?'}ms\n`;
+          msg += `  Avg expected P\&L: $${paperRow.avgEv?.toFixed(4) ?? '0'}\n`;
+        }
+
+        if (health?.routeStats?.rejectionReasons) {
+          const sorted = Object.entries(health.routeStats.rejectionReasons)
+            .sort(([, a], [, b]) => (b as number) - (a as number))
+            .slice(0, 5);
+          if (sorted.length > 0) {
+            msg += '  🚫 Top rejections:\n';
+            for (const [reason, count] of sorted) {
+              msg += `    ${reason}: ${count}\n`;
+            }
+          }
+        }
+        msg += '\n';
+      }
+
+      await ctx.replyWithMarkdown(msg);
+    } catch (err: unknown) {
+      log.error({ err }, '/paper command failed');
+      await ctx.reply('❌ Failed to fetch paper KPIs.');
     }
   });
 
@@ -508,21 +594,126 @@ export function initTelegramBot(): Telegraf {
   return bot;
 }
 
+// getScannerHealthSummary replaced by shared parseScannerHealth in monitoring/scanner-health-types.ts
+
 export function sendTelegramMessage(text: string) {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!bot || !chatId) return;
   bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' }).catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Failed to send Telegram message'));
 }
 
-// Daily summary to be called from index.ts at 8am UTC
+// Daily summary — explains what happened, not just vanity totals
 export function sendDailySummary() {
+  const db = getDb();
   const kpis = calculateSystemKPIs();
+  const heartbeats = getHeartbeats();
+  const now = Math.floor(Date.now() / 1000);
+  const since24h = now - 24 * 3600;
+  const chains = ['base', 'arbitrum', 'zksync'];
 
-  // MVP: just use kpis
-  const msg = `📈 *Daily Summary (8am UTC)*\n\n` +
-    `Net Profit: $${kpis.dailyNetPnl.toFixed(2)}\n` +
-    `Active Pairs: ${kpis.activePairs}\n` +
-    `Hourly Throughput: ${kpis.hourlyThroughput.toFixed(2)}`;
+  let msg = `📈 *Daily Summary — ${new Date().toISOString().slice(0, 10)}*\n\n`;
+
+  // 1. Health status per chain
+  msg += '🏥 *System Health*\n';
+  for (const chain of chains) {
+    const hb = heartbeats.find(h => h.chain === chain);
+    const health = parseScannerHealth(chain);
+    if (!hb) {
+      msg += `  ${chain}: ⚪ No scanner\n`;
+    } else {
+      const age = now - hb.timestamp;
+      const icon = age < 180 ? '🟢' : '🔴';
+      const degraded = health?.degraded ? ' ⚠️' : '';
+      msg += `  ${icon} ${chain}: ${hb.poolsCount} pools | up ${formatUptime(hb.uptimeSeconds)}${degraded}\n`;
+    }
+  }
+
+  // 2. Route activity (aggregate)
+  msg += '\n📊 *Route Activity*\n';
+  let totalEval = 0;
+  let totalAccepted = 0;
+  for (const hb of heartbeats) {
+    totalEval += hb.routesEvaluated;
+    totalAccepted += hb.paperTrades;
+  }
+  msg += `  Evaluated: ${totalEval}\n`;
+  msg += `  Accepted: ${totalAccepted}\n`;
+  if (totalEval > 0) {
+    msg += `  Rejection rate: ${((1 - totalAccepted / totalEval) * 100).toFixed(1)}%\n`;
+  }
+
+  // 3. Rejection reason distribution (aggregate from health summaries)
+  const allReasons: Record<string, number> = {};
+  for (const chain of chains) {
+    const health = parseScannerHealth(chain);
+    if (health?.routeStats?.rejectionReasons) {
+      for (const [reason, count] of Object.entries(health.routeStats.rejectionReasons)) {
+        allReasons[reason] = (allReasons[reason] || 0) + (count as number);
+      }
+    }
+  }
+  const topReasons = Object.entries(allReasons)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 5);
+  if (topReasons.length > 0) {
+    msg += '\n🚫 *Top Rejection Reasons*\n';
+    const totalRej = topReasons.reduce((s, [, c]) => s + c, 0);
+    for (const [reason, count] of topReasons) {
+      const pct = totalRej > 0 ? ((count / totalRej) * 100).toFixed(1) : '0';
+      msg += `  ${reason}: ${count} (${pct}%)\n`;
+    }
+  }
+
+  // 4. Paper performance (24h from trades table)
+  const paperRow = db.prepare(`
+    SELECT COUNT(*) as cnt, AVG(expected_pnl) as avgEv, AVG(detection_ms) as avgDet
+    FROM trades WHERE status = 'paper' AND timestamp >= ?
+  `).get(since24h) as { cnt: number; avgEv: number | null; avgDet: number | null };
+  if (paperRow.cnt > 0) {
+    msg += '\n💰 *Paper Performance (24h)*\n';
+    msg += `  Trades: ${paperRow.cnt}\n`;
+    msg += `  Avg expected P\&L: $${paperRow.avgEv?.toFixed(4) ?? '0'}\n`;
+    msg += `  Avg detection latency: ${paperRow.avgDet?.toFixed(0) ?? '?'}ms\n`;
+  }
+
+  // 5. Top pairs by EV
+  const topPairs = db.prepare(`
+    SELECT chain, dex_a, dex_b, ev_48h, win_rate_48h
+    FROM pairs WHERE status IN ('paper','live','optimized') AND ev_48h > 0
+    ORDER BY ev_48h DESC LIMIT 5
+  `).all() as { chain: string; dex_a: string; dex_b: string; ev_48h: number; win_rate_48h: number }[];
+  if (topPairs.length > 0) {
+    msg += '\n🏆 *Top Pairs by EV*\n';
+    topPairs.forEach((p, i) => {
+      msg += `  ${i + 1}. [${p.chain}] ${p.dex_a}/${p.dex_b} — EV: $${p.ev_48h.toFixed(2)} | WR: ${(p.win_rate_48h * 100).toFixed(1)}%\n`;
+    });
+  }
+
+  // 6. KPI summary
+  msg += '\n📈 *KPI Summary*\n';
+  msg += `  Net P\&L (24h): $${kpis.dailyNetPnl.toFixed(2)}\n`;
+  msg += `  Active pairs: ${kpis.activePairs}\n`;
+  msg += `  Throughput: ${kpis.hourlyThroughput.toFixed(2)} wins/hr\n`;
+
+  // 7. Degradation events
+  const degradations: string[] = [];
+  for (const chain of chains) {
+    const health = parseScannerHealth(chain);
+    if (!health) continue;
+    if (health.price?.healthy === false) degradations.push(`${chain}: price unhealthy`);
+    if (health.stuckLoop) degradations.push(`${chain}: stuck loop`);
+    if (health.rpc?.healthy === false) degradations.push(`${chain}: RPC degraded`);
+    if (health.dbWrite?.healthy === false) degradations.push(`${chain}: DB write failures`);
+    if ((health.websocket?.reconnectCount ?? 0) > 0) {
+      degradations.push(`${chain}: ${health.websocket!.reconnectCount} WS reconnects`);
+    }
+  }
+  if (degradations.length > 0) {
+    msg += '\n⚠️ *Degradation Events*\n';
+    for (const d of degradations) {
+      msg += `  ${d}\n`;
+    }
+  }
 
   sendTelegramMessage(msg);
 }

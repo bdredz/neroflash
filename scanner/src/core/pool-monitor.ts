@@ -37,6 +37,10 @@ export class PoolMonitor {
   private reconnectTimer?: NodeJS.Timeout;
   private isRunning = false;
   private heartbeatUnwatch?: () => void;
+  private lastBlockAt?: number;
+  private lastPoolUpdateAt?: number;
+  private reconnectCount = 0;
+  private lastError?: string;
 
   constructor(
     private readonly options: PoolMonitorOptions
@@ -87,6 +91,7 @@ export class PoolMonitor {
     this.heartbeatUnwatch = this.client.watchBlockNumber({
       onBlockNumber: () => {
         this.reconnectDelayMs = INITIAL_BACKOFF_MS;
+        this.lastBlockAt = Date.now();
       },
       onError: (error) => {
         this.scheduleReconnect(error);
@@ -125,6 +130,7 @@ export class PoolMonitor {
       const nextPool = this.buildPoolState(pool, log.args ?? {});
       if (!nextPool) continue;
       const stored = this.options.registry.updatePool(nextPool);
+      this.lastPoolUpdateAt = Date.now();
       await this.onPoolUpdate?.(stored);
     }
   }
@@ -163,6 +169,8 @@ export class PoolMonitor {
     if (!this.isRunning || this.reconnectTimer) return;
 
     const delayMs = this.reconnectDelayMs;
+    this.reconnectCount += 1;
+    this.lastError = error instanceof Error ? error.message : String(error);
     this.logger.warn({ chain: this.options.chain.name, delayMs, error }, "pool monitor reconnect scheduled");
     this.reconnectDelayMs = Math.min(delayMs * 2, MAX_BACKOFF_MS);
     this.reconnectTimer = setTimeout(() => {
@@ -177,5 +185,23 @@ export class PoolMonitor {
     this.heartbeatUnwatch?.();
     this.heartbeatUnwatch = undefined;
     this.client = undefined;
+  }
+
+  getHealthSnapshot(): {
+    connected: boolean;
+    watchedPools: number;
+    reconnectCount: number;
+    lastBlockAt?: number;
+    lastPoolUpdateAt?: number;
+    lastError?: string;
+  } {
+    return {
+      connected: this.isRunning && this.client !== undefined,
+      watchedPools: this.pools.size,
+      reconnectCount: this.reconnectCount,
+      lastBlockAt: this.lastBlockAt,
+      lastPoolUpdateAt: this.lastPoolUpdateAt,
+      lastError: this.lastError
+    };
   }
 }

@@ -1,22 +1,35 @@
 import { getDb, type PoolState, type Route, type SwapStep } from "neroflash-shared";
 import { getChainConfig } from "../config/chains";
 import { getDexConfigByName } from "../config/dexes";
-import { ETH_PRICE_USD } from "../config/eth-price";
 import { PriceRegistry } from "./price-registry";
 import { simulateV2Swap, simulateV3Swap } from "./swap-simulator";
 
 const TRIANGLE_EARLY_EXIT_BPS = 9_900n;
 const BASIS_POINTS = 10_000n;
 
+export interface RouteScanStats {
+  poolsScanned: number;
+  directCandidatePairs: number;
+  directProfitable: number;
+  triangularFirstLegs: number;
+  triangularProfitable: number;
+}
+
+export interface RouteScanResult {
+  routes: Route[];
+  stats: RouteScanStats;
+}
+
 export function findRoutes(
   registry: PriceRegistry,
   chain: string,
   flashAmount: bigint
-): Route[] {
+): RouteScanResult {
   const weth = getChainConfig(chain).weth.toLowerCase();
   const pools = registry.getAllPools(chain);
-  const directRoutes = findDirectRoutes(registry, chain, weth, flashAmount);
-  const triangularRoutes = findTriangularRoutes(
+
+  const directResult = findDirectRoutes(registry, chain, weth, flashAmount);
+  const triangularResult = findTriangularRoutes(
     registry,
     pools,
     chain,
@@ -24,9 +37,20 @@ export function findRoutes(
     flashAmount
   );
 
-  return [...directRoutes, ...triangularRoutes].sort(
-    (left, right) => right.expectedProfitUsd - left.expectedProfitUsd
+  const routes = [...directResult.routes, ...triangularResult.routes].sort(
+    (left, right) => Number(right.expectedProfit - left.expectedProfit)
   );
+
+  return {
+    routes,
+    stats: {
+      poolsScanned: pools.length,
+      directCandidatePairs: directResult.candidatePairs,
+      directProfitable: directResult.routes.length,
+      triangularFirstLegs: triangularResult.firstLegs,
+      triangularProfitable: triangularResult.routes.length
+    }
+  };
 }
 
 function findDirectRoutes(
@@ -34,7 +58,7 @@ function findDirectRoutes(
   chain: string,
   weth: string,
   flashAmount: bigint
-): Route[] {
+): { routes: Route[]; candidatePairs: number } {
   const routes: Route[] = [];
   const candidates = registry
     .getAllPools(chain)
@@ -61,7 +85,7 @@ function findDirectRoutes(
     }
   }
 
-  return routes;
+  return { routes, candidatePairs: pairKeys.size };
 }
 
 function buildDirectRoute(
@@ -87,10 +111,22 @@ function buildDirectRoute(
   }
 
   const pairId = lookupPairId(entryPool.poolAddress, exitPool.poolAddress);
-  return createRoute("direct", flashAmount, weth, secondOutput, [
-    buildStep(entryPool, weth, bridgeToken, firstOutput),
-    buildStep(exitPool, bridgeToken, weth, secondOutput)
-  ], pairId);
+  const tokenPath = [weth, bridgeToken, weth];
+  return createRoute(
+    "direct",
+    "onchain_direct",
+    flashAmount,
+    weth,
+    secondOutput,
+    [
+      buildStep(entryPool, weth, bridgeToken, firstOutput),
+      buildStep(exitPool, bridgeToken, weth, secondOutput)
+    ],
+    pairId,
+    getPairKey(weth, bridgeToken),
+    [entryPool.poolAddress, exitPool.poolAddress],
+    tokenPath
+  );
 }
 
 function findTriangularRoutes(
@@ -99,7 +135,7 @@ function findTriangularRoutes(
   chain: string,
   weth: string,
   flashAmount: bigint
-): Route[] {
+): { routes: Route[]; firstLegs: number } {
   const routes: Route[] = [];
   const firstLegPools = pools.filter((pool) => includesToken(pool, weth));
 
@@ -136,17 +172,28 @@ function findTriangularRoutes(
         }
 
         routes.push(
-          createRoute("triangular", flashAmount, weth, thirdOutput, [
-            buildStep(firstPool, weth, tokenB, firstOutput),
-            buildStep(secondPool, tokenB, tokenC, secondOutput),
-            buildStep(thirdPool, tokenC, weth, thirdOutput)
-          ], 0)
+          createRoute(
+            "triangular",
+            "triangular",
+            flashAmount,
+            weth,
+            thirdOutput,
+            [
+              buildStep(firstPool, weth, tokenB, firstOutput),
+              buildStep(secondPool, tokenB, tokenC, secondOutput),
+              buildStep(thirdPool, tokenC, weth, thirdOutput)
+            ],
+            0,
+            [weth, tokenB, tokenC].join(":"),
+            [firstPool.poolAddress, secondPool.poolAddress, thirdPool.poolAddress],
+            [weth, tokenB, tokenC, weth]
+          )
         );
       }
     }
   }
 
-  return routes;
+  return { routes, firstLegs: firstLegPools.length };
 }
 
 function shouldEarlyExit(output: bigint, input: bigint): boolean {
@@ -155,23 +202,29 @@ function shouldEarlyExit(output: bigint, input: bigint): boolean {
 
 function createRoute(
   type: Route["type"],
+  source: Route["source"],
   inputAmount: bigint,
   inputToken: string,
   output: bigint,
   steps: SwapStep[],
-  pairId: number
+  pairId: number,
+  pairKey: string,
+  poolAddresses: string[],
+  tokenPath: string[]
 ): Route {
-  const profit = output - inputAmount;
-  const profitUsd = (Number(profit) / 1e18) * ETH_PRICE_USD;
+  const profit = output > inputAmount ? output - inputAmount : 0n;
 
   return {
     type,
+    source,
     steps,
     inputToken,
     inputAmount,
     expectedOutput: output,
-    expectedProfitUsd: profitUsd,
-    netProfitUsd: profitUsd,
+    expectedProfit: profit,
+    pairKey,
+    poolAddresses,
+    tokenPath,
     pairId
   };
 }

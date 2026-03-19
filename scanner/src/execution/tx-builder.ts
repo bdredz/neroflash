@@ -5,13 +5,19 @@ import {
   type ChainConfig,
   type Route
 } from "neroflash-shared";
-import { ETH_PRICE_USD } from "../config/eth-price";
 import { getRawApiKey } from "../utils/flash-arb-executor-abi";
 
 export interface BuiltArbTx {
   to: Address;
   data: Hex;
   value: 0n;
+  metadata: {
+    deadline: bigint;
+    minProfit: bigint;
+    stepCount: number;
+    useFlashLoan: boolean;
+    revertOnFailure: boolean;
+  };
 }
 
 const SLIPPAGE_BPS = 9_950n;
@@ -22,7 +28,8 @@ export function buildArbTx(route: Route, chain: ChainConfig): BuiltArbTx {
     throw new Error(`Missing contractAddress for ${chain.name}`);
   }
 
-  const minProfit = getMinProfit(route.expectedProfitUsd);
+  const minProfit = getMinProfit(route.expectedProfit);
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 120);
   const params = {
     baseToken: route.inputToken as Address,
     amountIn: route.inputAmount,
@@ -35,7 +42,7 @@ export function buildArbTx(route: Route, chain: ChainConfig): BuiltArbTx {
       amountOutMin: (step.amountOutMin * SLIPPAGE_BPS) / BASIS_POINTS
     })),
     minProfit,
-    deadline: BigInt(Math.floor(Date.now() / 1000) + 120),
+    deadline,
     useFlashLoan: true,
     revertOnFailure: true
   } satisfies ArbParams;
@@ -47,16 +54,25 @@ export function buildArbTx(route: Route, chain: ChainConfig): BuiltArbTx {
       functionName: "execute",
       args: [getRawApiKey(), params]
     }),
-    value: 0n
+    value: 0n,
+    metadata: {
+      deadline,
+      minProfit,
+      stepCount: route.steps.length,
+      useFlashLoan: true,
+      revertOnFailure: true
+    }
   };
 }
 
-function getMinProfit(expectedProfitUsd: number): bigint {
-  if (!Number.isFinite(expectedProfitUsd)) {
-    throw new Error("Invalid expectedProfitUsd");
+function getMinProfit(expectedProfit: bigint): bigint {
+  if (expectedProfit < 0n) {
+    throw new Error("Invalid expectedProfit");
   }
 
-  const expectedProfitEth = Math.max(expectedProfitUsd / ETH_PRICE_USD, 0);
-  const expectedProfitWei = parseEther(expectedProfitEth.toFixed(18));
-  return expectedProfitWei / 2n;
+  if (expectedProfit === 0n) {
+    return parseEther("0");
+  }
+
+  return expectedProfit / 2n;
 }
