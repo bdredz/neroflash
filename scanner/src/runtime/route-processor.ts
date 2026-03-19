@@ -21,6 +21,7 @@ export type RouteRejectionReason =
   | 'malformed_pool_state'
   | 'tx_build_failed'
   | 'simulation_reverted'
+  | 'unlinked_pair'
   | 'system_paused'
   | 'guardrail_flash_size_exceeded';
 
@@ -65,6 +66,9 @@ export async function processRouteCandidate(
   }
   if (route.expectedProfit <= 0n) {
     rejectionReasons.push('simulation_incomplete');
+  }
+  if (route.type !== 'triangular' && !route.pairId) {
+    rejectionReasons.push('unlinked_pair');
   }
   if (rejectionReasons.length > 0) {
     logRouteRejection(logger, chain.name, route, priceQuote, rejectionReasons, detectedAtMs);

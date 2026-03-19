@@ -18,7 +18,8 @@ import {
   getFlashAmountWei,
   parseArgs,
   registerShutdown,
-  seedPools
+  seedPools,
+  validatePairLinkage
 } from "./runtime/scanner-setup";
 
 const logger = pino({ name: "scanner" });
@@ -56,6 +57,7 @@ async function main(): Promise<void> {
   });
 
   initDatabase();
+  validatePairLinkage(chain.name, logger);
   seedPools(monitor, chain.name);
   registerShutdown(monitor);
   await monitor.start();

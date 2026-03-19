@@ -231,9 +231,11 @@ function createRoute(
 
 function lookupPairId(poolA: string, poolB: string): number {
   const db = getDb();
+  const a = poolA.toLowerCase();
+  const b = poolB.toLowerCase();
   const row = db.prepare(
-    "SELECT id FROM pairs WHERE (pool_a_addr = ? AND pool_b_addr = ?) OR (pool_a_addr = ? AND pool_b_addr = ?)"
-  ).get(poolA, poolB, poolB, poolA) as { id: number } | undefined;
+    "SELECT id FROM pairs WHERE (LOWER(pool_a_addr) = ? AND LOWER(pool_b_addr) = ?) OR (LOWER(pool_a_addr) = ? AND LOWER(pool_b_addr) = ?)"
+  ).get(a, b, b, a) as { id: number } | undefined;
   return row?.id ?? 0;
 }
 
