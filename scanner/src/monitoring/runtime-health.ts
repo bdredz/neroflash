@@ -98,7 +98,7 @@ export class RuntimeHealthTracker {
 
   isDegraded(): boolean {
     return (
-      !this.price?.healthy ||
+      (this.price !== undefined && !this.price.healthy) ||
       this.price?.degraded === true ||
       !this.rpc.healthy ||
       !this.dbWrite.healthy

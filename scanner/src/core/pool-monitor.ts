@@ -210,7 +210,8 @@ export class PoolMonitor {
               topics: log.topics
             });
             // Fire-and-forget: don't let onPoolUpdate block the polling loop
-            void this.handleLogs(pool, [{ args: decoded.args as Record<string, unknown>, transactionHash: log.transactionHash }]);
+            this.handleLogs(pool, [{ args: decoded.args as Record<string, unknown>, transactionHash: log.transactionHash }])
+              .catch(err => this.logger.warn({ err, pool: pool.poolAddress }, "handleLogs error"));
           } catch {
             // Skip logs that don't match the expected event
           }
