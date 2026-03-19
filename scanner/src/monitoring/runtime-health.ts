@@ -114,16 +114,18 @@ export class RuntimeHealthTracker {
     const loopFreshnessMs = monitorHealth.lastPoolUpdateAt
       ? now - monitorHealth.lastPoolUpdateAt
       : undefined;
+    // Only flag stuck if we HAVE received events before but stopped (not on fresh start)
     const stuckLoop =
       monitorHealth.watchedPools > 0 &&
-      monitorHealth.lastBlockAt !== undefined &&
-      (loopFreshnessMs === undefined || loopFreshnessMs > 300_000);
+      monitorHealth.lastPoolUpdateAt !== undefined &&
+      loopFreshnessMs !== undefined &&
+      loopFreshnessMs > 300_000;
 
     const summary = {
       chain: chain.name,
       timestamp: now,
       degraded:
-        !this.price?.healthy ||
+        (this.price !== undefined && !this.price.healthy) ||
         this.price?.degraded === true ||
         !this.rpc.healthy ||
         !this.dbWrite.healthy ||
