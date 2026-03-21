@@ -387,25 +387,21 @@ function severityIcon(s: Severity): string {
 }
 
 export function formatAuditReport(report: AuditReport): string {
-  const date = new Date(report.timestamp);
-  const estTime = date.toLocaleString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: true });
-  const estDate = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10);
 
-  let msg = `\uD83D\uDD0D *Data Quality Audit*\n${estDate} ${estTime} EST\n\n`;
+  let msg = `🔍 AUDIT · ${dateStr}\n━━━━━━━━━━━━━━━━━━━\n`;
 
   for (const check of report.checks) {
-    msg += `${severityIcon(check.severity)} *${check.name}* — ${check.detail}\n`;
-  }
-
-  msg += `\n*Result: PASS: ${report.passCount} | WARN: ${report.warnCount} | FAIL: ${report.failCount}*\n`;
-
-  const actionItems = report.checks.filter(c => c.severity !== 'PASS');
-  if (actionItems.length > 0) {
-    msg += '\n\u26A1 *Action needed:*\n';
-    for (const item of actionItems) {
-      msg += `- ${item.name}: ${item.detail}\n`;
+    const icon = check.severity === 'PASS' ? '✅' : check.severity === 'WARN' ? '⚠️' : '🔴';
+    msg += `  ${icon} ${check.name}\n`;
+    if (check.severity !== 'PASS') {
+      msg += `     ${check.detail.slice(0, 60)}\n`;
     }
   }
+
+  msg += `━━━━━━━━━━━━━━━━━━━\n`;
+  msg += `  ✅ ${report.passCount} · ⚠️ ${report.warnCount} · 🔴 ${report.failCount}`;
 
   return msg;
 }

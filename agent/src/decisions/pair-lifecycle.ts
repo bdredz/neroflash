@@ -105,7 +105,11 @@ export function evaluatePairLifecycle() {
       };
       insertAgentDecision(decision);
 
-      sendTelegramMessage(`Pair #${pair.id} [${pair.chain}]: ${pair.status} → ${newStatus}\nWR: ${(kpis.winRate48h*100).toFixed(1)}% | EV: $${kpis.expectedValue48h.toFixed(2)} | Reps: ${kpis.totalReps}`);
+      sendTelegramMessage(
+        `🛑 PAIR · #${pair.id} · ${pair.chain}\n` +
+        `  ${pair.status} → ${newStatus}\n` +
+        `  WR ${(kpis.winRate48h * 100).toFixed(1)}% · EV $${kpis.expectedValue48h.toFixed(2)} · ${kpis.totalReps} reps`
+      );
 
       emitNotification({
         type: 'alert',
