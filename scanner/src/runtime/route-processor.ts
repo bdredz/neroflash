@@ -1,4 +1,5 @@
 import type { BrainDecision, ChainConfig, PriceHealthSnapshot, PriceQuote, Route } from 'neroflash-shared';
+import { getSystemState } from 'neroflash-shared';
 import type { Logger } from 'pino';
 import { ProbabilityBrain } from '../brain/probability-brain';
 import { checkProfitability } from '../core/profitability';
@@ -28,7 +29,8 @@ export type RouteRejectionReason =
   | 'brain_rejected'
   | 'brain_deprioritized'
   | 'brain_live_blocked'
-  | 'brain_quarantine';
+  | 'brain_quarantine'
+  | 'dead_man_blocked';
 
 interface RouteProcessorArgs {
   brain: ProbabilityBrain;
@@ -186,6 +188,24 @@ export async function processRouteCandidate(
     brainRegime: evaluation.regime,
     fingerprint: evaluation.fingerprint
   };
+
+  // Dead man's switch: refuse live trades if ops agent heartbeat is stale
+  if (!paper) {
+    const heartbeatStr = getSystemState('ops_agent_heartbeat');
+    const heartbeatAge = heartbeatStr
+      ? Math.floor(Date.now() / 1000) - parseInt(heartbeatStr, 10)
+      : Infinity;
+    const DEAD_MAN_THRESHOLD = 300; // 5 minutes
+
+    if (heartbeatAge > DEAD_MAN_THRESHOLD) {
+      runtimeHealth.recordRejection('dead_man_blocked');
+      logRouteRejection(logger, chain.name, route, priceQuote, ['dead_man_blocked'], detectedAtMs, undefined, {
+        gasCostUsd: gasEstimate.gasCostUsd,
+      });
+      brain.recordOutcome(decisionId, 'dead_man_blocked', 0);
+      return 'rejected';
+    }
+  }
 
   if (paper) {
     return handlePaperRoute({

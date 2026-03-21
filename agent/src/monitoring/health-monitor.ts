@@ -4,6 +4,7 @@ import {
   getDb,
   getSystemState,
   setSystemState,
+  insertIncident,
 } from 'neroflash-shared';
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { runAlertWatcher } from './alert-watcher';
@@ -100,7 +101,7 @@ export async function checkScannerHealth(): Promise<void> {
       if (!alertedStaleChains.has(chain)) {
         alertedStaleChains.add(chain);
         await sendTelegramMessage(
-          `🔴 *Scanner Down: ${chain}*\nNo heartbeat record found.\nPools: 0 | Uptime: unknown`,
+          `🔴 CRITICAL · Scanner Down · ${chain}\n  No heartbeat · Pools: 0`,
         );
       }
       continue;
@@ -115,13 +116,13 @@ export async function checkScannerHealth(): Promise<void> {
       const timeAgo = formatDuration(ageSeconds);
       const uptimeStr = formatUptime(hb.uptimeSeconds);
       await sendTelegramMessage(
-        `🔴 *Scanner Down: ${chain}*\nLast heartbeat: ${timeAgo}\nPools: ${hb.poolsCount} | Uptime: ${uptimeStr}`,
+        `🔴 CRITICAL · Scanner Down · ${chain}\n  Last seen ${timeAgo} ago · ${hb.poolsCount} pools`,
       );
     } else if (!isStale && wasAlerted) {
       alertedStaleChains.delete(chain);
       const uptimeStr = formatUptime(hb.uptimeSeconds);
       await sendTelegramMessage(
-        `✅ *Scanner Recovered: ${chain}*\nHeartbeat restored.\nPools: ${hb.poolsCount} | Uptime: ${uptimeStr}`,
+        `✅ RECOVERED · Scanner · ${chain}\n  ${hb.poolsCount} pools · Up ${uptimeStr}`,
       );
     }
   }
@@ -147,8 +148,19 @@ export async function checkPM2DeadMan(): Promise<void> {
 
   if (allStale && !deadManAlerted) {
     deadManAlerted = true;
+    setSystemState('system_paused', 'true');
+    insertIncident({
+      timestamp: Math.floor(Date.now() / 1000),
+      severity: 'CRITICAL',
+      category: 'dead_man',
+      chain: null,
+      summary: 'All scanners unresponsive 5+ min — live trading paused',
+      detailsJson: '{}',
+      autoAction: 'system_paused',
+      status: 'open',
+    });
     await sendTelegramMessage(
-      `🚨 *DEAD MAN ALERT*\nAll scanners unresponsive for 5+ minutes.\nPM2 may have exhausted restarts.\nCheck: pm2 status`,
+      `🔴 DEAD MAN · All Scanners\n  No heartbeat 5+ min\n  Live trading AUTO-PAUSED\n  /resume after investigation`,
     );
   } else if (!allStale && deadManAlerted) {
     // At least one scanner has recovered — reset the flag
@@ -167,7 +179,7 @@ export async function checkProbabilityBrainHealth(): Promise<void> {
       if (!alertedBrainMissingChains.has(chain)) {
         alertedBrainMissingChains.add(chain);
         await sendTelegramMessage(
-          `🧠 *Brain Missing: ${chain}*\nNo brain health state found in system_state.\nScanner may be running without probability observability.`
+          `⚠️ WARNING · Brain Missing · ${chain}\n  No brain state in DB`
         );
       }
       continue;
@@ -178,12 +190,12 @@ export async function checkProbabilityBrainHealth(): Promise<void> {
     if (state.degraded && !wasAlerted) {
       alertedBrainDegradedChains.add(chain);
       await sendTelegramMessage(
-        `🧠 *Brain Degraded: ${chain}*\nMode: ${state.mode} | Regime: ${state.regime}\nPolicy: ${state.policyVersion}\nActive quarantines: ${state.activeQuarantines}\nDecisions 24h: ${state.routeDecisions24h}`
+        `⚠️ WARNING · Brain Degraded · ${chain}\n  ${state.regime} · ${state.activeQuarantines} quarantines · ${state.routeDecisions24h} decisions/24h`
       );
     } else if (!state.degraded && wasAlerted) {
       alertedBrainDegradedChains.delete(chain);
       await sendTelegramMessage(
-        `✅ *Brain Recovered: ${chain}*\nMode: ${state.mode} | Regime: ${state.regime}\nPolicy: ${state.policyVersion}\nActive quarantines: ${state.activeQuarantines}`
+        `✅ RECOVERED · Brain · ${chain}\n  ${state.regime} · ${state.activeQuarantines} quarantines`
       );
     }
   }
@@ -199,13 +211,13 @@ export async function checkProbabilityBrainQuarantines(): Promise<void> {
 
     if (review.newlyQuarantined.length > 0) {
       await sendTelegramMessage(
-        `🚨 *Brain Quarantine: ${chain}*\nNew quarantines: ${review.newlyQuarantined.join(', ')}\nRegime: ${review.regime}\nActive quarantines: ${review.activeQuarantines}`
+        `⚠️ WARNING · Quarantine Spike · ${chain}\n  ${review.newlyQuarantined.length} new · ${review.activeQuarantines} total`
       );
     }
 
     if (review.recoveredFingerprints.length > 0) {
       await sendTelegramMessage(
-        `🟢 *Brain Recovery: ${chain}*\nRecovered: ${review.recoveredFingerprints.join(', ')}\nRegime: ${review.regime}`
+        `✅ Quarantine Cleared · ${chain}\n  ${review.recoveredFingerprints.length} recovered`
       );
     }
   }

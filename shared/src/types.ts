@@ -230,6 +230,22 @@ export interface SystemState {
   value: string;
 }
 
+// --- Incident Tracking ---
+
+export interface Incident {
+  id: number;
+  timestamp: number;
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  category: string;
+  chain: string | null;
+  summary: string;
+  detailsJson: string;
+  autoAction: string | null;
+  status: 'open' | 'auto_resolved' | 'manually_resolved';
+  resolvedAt: number | null;
+  resolutionNote: string | null;
+}
+
 // --- Notification Types ---
 
 export interface Notification {

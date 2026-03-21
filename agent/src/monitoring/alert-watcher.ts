@@ -1,6 +1,7 @@
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { parseBrainHealth, parseBrainReview } from './brain-health-types';
 import { parseScannerHealth } from './scanner-health-types';
+import { insertIncident, resolveIncidentsByCategory } from 'neroflash-shared';
 
 // ---------------------------------------------------------------------------
 // Proactive alert watcher
@@ -46,7 +47,9 @@ async function checkCondition(
   condition: AlertCondition,
   isTriggered: boolean,
   alertMsg: string,
-  recoveryMsg: string,
+  recoveryMsg: string | null,
+  severity: 'CRITICAL' | 'WARNING',
+  detailsJson: string,
 ): Promise<void> {
   const alerts = getChainAlerts(chain);
   const wasAlerted = alerts.has(condition);
@@ -54,9 +57,22 @@ async function checkCondition(
   if (isTriggered && !wasAlerted) {
     alerts.add(condition);
     await sendTelegramMessage(alertMsg);
+    insertIncident({
+      timestamp: Math.floor(Date.now() / 1000),
+      severity,
+      category: condition,
+      chain,
+      summary: alertMsg.replace(/[*_`]/g, ''),
+      detailsJson,
+      autoAction: null,
+      status: 'open',
+    });
   } else if (!isTriggered && wasAlerted) {
     alerts.delete(condition);
-    await sendTelegramMessage(recoveryMsg);
+    if (recoveryMsg !== null) {
+      await sendTelegramMessage(recoveryMsg);
+    }
+    resolveIncidentsByCategory(condition, chain, 'auto-recovered');
   }
 }
 
@@ -74,11 +90,10 @@ export async function runAlertWatcher(): Promise<void> {
       chain,
       'price_unhealthy',
       health.price?.healthy === false,
-      `🔴 *Price Feed Unhealthy: ${chain}*\n` +
-        `Source: ${health.price?.source ?? 'unknown'}\n` +
-        `Confidence: ${health.price?.confidence ?? 'unknown'}\n` +
-        `Reason: ${health.price?.reason ?? 'degraded'}`,
-      `✅ *Price Feed Recovered: ${chain}*`,
+      `⚠️ WARNING · Price Stale · ${chain}\n  ${health.price?.source ?? '?'} · ${health.price?.reason ?? 'unknown'}`,
+      `✅ RECOVERED · Price Feed · ${chain}`,
+      'WARNING',
+      JSON.stringify(health),
     );
 
     // 2. Stuck loop (no pool updates for 5+ min)
@@ -86,11 +101,10 @@ export async function runAlertWatcher(): Promise<void> {
       chain,
       'stuck_loop',
       health.stuckLoop === true,
-      `🔴 *Stuck Loop: ${chain}*\n` +
-        `No pool updates for 5+ minutes.\n` +
-        `WS connected: ${health.websocket?.connected ?? 'unknown'}\n` +
-        `Watched pools: ${health.websocket?.watchedPools ?? 0}`,
-      `✅ *Loop Recovered: ${chain}*\nPool updates resumed.`,
+      `🔴 CRITICAL · Scanner Stuck · ${chain}\n  No pool updates 5+ min · ${health.websocket?.watchedPools ?? 0} pools`,
+      `✅ RECOVERED · Scanner Loop · ${chain}`,
+      'CRITICAL',
+      JSON.stringify(health),
     );
 
     // 3. RPC degraded (using fallback)
@@ -98,10 +112,10 @@ export async function runAlertWatcher(): Promise<void> {
       chain,
       'rpc_degraded',
       health.rpc?.healthy === false,
-      `🟡 *RPC Degraded: ${chain}*\n` +
-        `Using fallback RPC.\n` +
-        `Latency: ${health.rpc?.lastLatencyMs ?? '?'}ms`,
-      `✅ *RPC Recovered: ${chain}*\nPrimary RPC restored.`,
+      `⚠️ WARNING · RPC Fallback · ${chain}\n  Primary down · Latency ${health.rpc?.lastLatencyMs ?? '?'}ms`,
+      `✅ RECOVERED · RPC Primary · ${chain}`,
+      'WARNING',
+      JSON.stringify(health),
     );
 
     // 4. DB write failures
@@ -109,9 +123,10 @@ export async function runAlertWatcher(): Promise<void> {
       chain,
       'db_write_failed',
       health.dbWrite?.healthy === false,
-      `🔴 *DB Write Failed: ${chain}*\n` +
-        `Error: ${health.dbWrite?.lastError ?? 'unknown'}`,
-      `✅ *DB Writes Recovered: ${chain}*`,
+      `🔴 CRITICAL · DB Write Failed · ${chain}\n  ${health.dbWrite?.lastError ?? 'unknown'}`,
+      `✅ RECOVERED · DB Writes · ${chain}`,
+      'CRITICAL',
+      JSON.stringify(health),
     );
 
     // 5. Repeated tx-build failures (delta since last check)
@@ -125,32 +140,34 @@ export async function runAlertWatcher(): Promise<void> {
       chain,
       'tx_build_failures',
       delta >= TX_BUILD_FAIL_THRESHOLD,
-      `🟡 *Tx Build Failures: ${chain}*\n` +
-        `${delta} failures in last interval.\n` +
-        `Total: ${currentCount}`,
-      // Recovery: fires when delta drops below threshold next tick
-      `✅ *Tx Build Stabilized: ${chain}*`,
+      `⚠️ WARNING · Tx Build Failures · ${chain}\n  ${delta} new failures · ${currentCount} total`,
+      `✅ RECOVERED · Tx Build · ${chain}`,
+      'WARNING',
+      JSON.stringify(health),
     );
 
+    // 6. Brain degraded
     const brainHealth = parseBrainHealth(chain);
     await checkCondition(
       chain,
       'brain_degraded',
       brainHealth?.degraded === true,
-      `🟡 *Probability Brain Degraded: ${chain}*\n` +
-        `Regime: ${brainHealth?.regime ?? 'unknown'}\n` +
-        `Active quarantines: ${brainHealth?.activeQuarantines ?? 0}`,
-      `✅ *Probability Brain Recovered: ${chain}*`,
+      `⚠️ WARNING · Brain Degraded · ${chain}\n  Regime: ${brainHealth?.regime ?? '?'} · ${brainHealth?.activeQuarantines ?? 0} quarantines`,
+      `✅ RECOVERED · Brain · ${chain}`,
+      'WARNING',
+      JSON.stringify(brainHealth),
     );
 
+    // 7. Brain quarantine — alert only, no recovery message (would be noise)
     const brainReview = parseBrainReview(chain);
     await checkCondition(
       chain,
       'brain_quarantine',
       (brainReview?.newlyQuarantined.length ?? 0) > 0,
-      `🟡 *New Fingerprint Quarantine: ${chain}*\n` +
-        `${brainReview?.newlyQuarantined.slice(0, 3).join('\n') ?? ''}`,
-      `✅ *No New Fingerprint Quarantines: ${chain}*`,
+      `⚠️ WARNING · New Quarantines · ${chain}\n  ${brainReview?.newlyQuarantined?.length ?? 0} fingerprints quarantined`,
+      null,
+      'WARNING',
+      JSON.stringify(brainReview),
     );
   }
 }
