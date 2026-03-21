@@ -7,6 +7,9 @@ import {
   getActivePairs,
   getDb,
   insertAgentDecision,
+  insertIncident,
+  resolveIncidentsByCategory,
+  getOpenIncidents,
   getHeartbeats,
   updatePairStatus,
   getTradesSince,
@@ -89,8 +92,11 @@ export function initTelegramBot(): Telegraf {
 
   bot.command('status', (ctx) => {
     const isPaused = getSystemState('system_paused') === 'true';
-    const msg = `System Status: ${isPaused ? '🔴 PAUSED' : '🟢 RUNNING'}\nTime: ${new Date().toISOString()}`;
-    ctx.reply(msg);
+    const isKilled = getSystemState('kill_switch') === 'true';
+    const heartbeats = getHeartbeats();
+    const chains = heartbeats.map(h => `${h.chain} ${h.poolsCount}p`).join(' · ');
+    const state = isKilled ? '🛑 KILLED' : isPaused ? '🔴 PAUSED' : '🟢 LIVE';
+    ctx.reply(`${state} · ${chains || 'no scanners'}\n${new Date().toISOString().slice(0, 19)}Z`);
   });
 
   bot.command('kpis', (ctx) => {
@@ -175,37 +181,31 @@ export function initTelegramBot(): Telegraf {
     const totalGas = summary.totalGas || 0;
     const netPnl = summary.netPnl || 0;
 
-    let msg = `📋 *Trades — Last ${windowHours}h*\n\n`;
-
     if (total === 0) {
-      msg += `No trades in this window.`;
-      return ctx.replyWithMarkdown(msg);
+      return ctx.reply(`📊 TRADES · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  No trades in this window.`);
     }
 
-    msg += `Trades: ${total} | Wins: ${wins} | Losses: ${losses} | Reverts: ${reverts}\n`;
-    msg += `Win %: ${winPct}%\n`;
-    msg += `Gross Profit: $${grossProfit.toFixed(2)}\n`;
-    msg += `Gas Cost: $${totalGas.toFixed(4)}\n`;
-    msg += `Net P&L: $${netPnl.toFixed(2)}\n`;
-    msg += `\n─────────────────────────\n`;
-    msg += `*Last 5 Trades:*\n\n`;
+    let msg = `📊 TRADES · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  ${wins}W · ${losses}L · ${reverts}R · ${winPct}% WR\n  Net $${netPnl.toFixed(2)} · Gas $${totalGas.toFixed(2)}\n━━━━━━━━━━━━━━━━━━━`;
 
     const recentTrades = db.prepare(`
-      SELECT chain, status, actual_pnl, gas_cost, route_type, timestamp
-      FROM trades
-      WHERE timestamp >= ?
-      ORDER BY timestamp DESC
+      SELECT t.chain, t.status, t.actual_pnl, t.gas_cost, t.route_type, t.timestamp,
+             p.dex_a, p.dex_b
+      FROM trades t
+      LEFT JOIN pairs p ON t.pair_id = p.id
+      WHERE t.timestamp >= ?
+      ORDER BY t.timestamp DESC
       LIMIT 5
-    `).all(since) as { chain: string; status: string; actual_pnl: number; gas_cost: number; route_type: string; timestamp: number }[];
+    `).all(since) as { chain: string; status: string; actual_pnl: number; gas_cost: number; route_type: string; timestamp: number; dex_a: string | null; dex_b: string | null }[];
 
-    recentTrades.forEach((t, i) => {
+    recentTrades.forEach((t) => {
       const time = new Date(t.timestamp * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-      const icon = t.actual_pnl > 0 ? '✅' : t.status === 'reverted' ? '🔄' : '❌';
-      const pnl = t.actual_pnl >= 0 ? `+$${t.actual_pnl.toFixed(2)}` : `-$${Math.abs(t.actual_pnl).toFixed(2)}`;
-      msg += `${icon} ${time} [${t.chain}] ${t.route_type} ${pnl} (gas: $${t.gas_cost.toFixed(4)})\n`;
+      const icon = t.actual_pnl > 0 ? '🟢' : '🔻';
+      const pnlStr = t.actual_pnl >= 0 ? `+$${t.actual_pnl.toFixed(2)}` : `-$${Math.abs(t.actual_pnl).toFixed(2)}`;
+      const pairName = t.dex_a && t.dex_b ? `${t.dex_a}/${t.dex_b}` : 'unknown';
+      msg += `\n${icon} ${pnlStr} · ${pairName} · ${t.chain}\n  ${t.route_type} · Gas $${t.gas_cost.toFixed(2)} · ${time}`;
     });
 
-    ctx.replyWithMarkdown(msg);
+    ctx.reply(msg);
   });
 
   bot.command('stats', (ctx) => {
@@ -236,18 +236,14 @@ export function initTelegramBot(): Telegraf {
     const wins = stats.wins || 0;
     const winPct = attempts > 0 ? ((wins / attempts) * 100).toFixed(1) : '0.0';
 
-    let msg = `📊 *Stats — Last ${windowHours}h*\n\n`;
-
     if (attempts === 0) {
-      msg += `No trades in this window.`;
-      return ctx.replyWithMarkdown(msg);
+      return ctx.reply(`📊 STATS · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  No trades in this window.`);
     }
 
-    msg += `Win Rate: ${winPct}% (${wins}/${attempts})\n`;
-    msg += `Avg Profit/Win: $${(stats.avgProfitPerWin || 0).toFixed(2)}\n`;
-    msg += `Avg Gas/Attempt: $${(stats.avgGasPerAttempt || 0).toFixed(4)}\n`;
-    msg += `Best Trade: $${(stats.bestTrade || 0).toFixed(2)}\n`;
-    msg += `Worst Trade: $${(stats.worstTrade || 0).toFixed(2)}\n`;
+    const avgProfit = (stats.avgProfitPerWin || 0).toFixed(2);
+    const avgGas = (stats.avgGasPerAttempt || 0).toFixed(2);
+    const best = (stats.bestTrade || 0).toFixed(2);
+    const worst = (stats.worstTrade || 0).toFixed(2);
 
     // Most active pair
     const topPair = db.prepare(`
@@ -260,11 +256,11 @@ export function initTelegramBot(): Telegraf {
       LIMIT 1
     `).get(since) as { chain: string; dex_a: string; dex_b: string; trades: number } | undefined;
 
-    if (topPair) {
-      msg += `\nMost Active Pair: [${topPair.chain}] ${topPair.dex_a}/${topPair.dex_b} (${topPair.trades} trades)`;
-    }
+    const topPairName = topPair ? `${topPair.dex_a}/${topPair.dex_b} [${topPair.chain}]` : 'none';
 
-    ctx.replyWithMarkdown(msg);
+    const msg = `📊 STATS · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  WR ${winPct}% (${wins}/${attempts})\n  Avg win +$${avgProfit} · Avg gas $${avgGas}\n  Best +$${best} · Worst $${worst}\n  Top pair: ${topPairName}`;
+
+    ctx.reply(msg);
   });
 
   bot.command('pause', (ctx) => {
@@ -283,6 +279,10 @@ export function initTelegramBot(): Telegraf {
 
   bot.command('resume', (ctx) => {
     // Basic resume without confirmation (for MVP)
+    const isKilled = getSystemState('kill_switch') === 'true';
+    if (isKilled) {
+      return ctx.reply('🛑 Kill switch is engaged. Use /unkill first.');
+    }
     const isPaused = getSystemState('system_paused') === 'true';
     if (!isPaused) {
       return ctx.reply('System is already running.');
@@ -732,6 +732,185 @@ export function initTelegramBot(): Telegraf {
     }
   });
 
+  bot.command('pnl', (ctx) => {
+    const db = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const todayStart = now - (now % 86400);
+
+    const today = db.prepare(`
+      SELECT
+        SUM(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE 0 END) as grossProfit,
+        SUM(gas_cost) as totalGas,
+        SUM(flash_fee) as totalFees,
+        SUM(actual_pnl) - SUM(gas_cost) - SUM(flash_fee) as netPnl,
+        COUNT(*) as trades,
+        SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins
+      FROM trades WHERE timestamp >= ? AND status != 'paper'
+    `).get(todayStart) as any;
+
+    const cumulative = db.prepare(`
+      SELECT SUM(actual_pnl) - SUM(gas_cost) - SUM(flash_fee) as netPnl
+      FROM trades WHERE status != 'paper'
+    `).get() as any;
+
+    const net = today?.netPnl ?? 0;
+    const cum = cumulative?.netPnl ?? 0;
+    const trades = today?.trades ?? 0;
+    const wins = today?.wins ?? 0;
+
+    ctx.reply(
+      `💰 P&L · Today\n━━━━━━━━━━━━━━━━━━━\n` +
+      `  Net      $${net.toFixed(2)}\n` +
+      `  Gross    $${(today?.grossProfit ?? 0).toFixed(2)}\n` +
+      `  Gas      -$${(today?.totalGas ?? 0).toFixed(2)}\n` +
+      `  Fees     -$${(today?.totalFees ?? 0).toFixed(2)}\n` +
+      `  Trades   ${trades} (${wins}W)\n` +
+      `━━━━━━━━━━━━━━━━━━━\n` +
+      `  Cumul    $${cum.toFixed(2)}`
+    );
+  });
+
+  bot.command('risk', (ctx) => {
+    const db = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const todayStart = now - (now % 86400);
+
+    const todayLoss = db.prepare(`
+      SELECT COALESCE(SUM(ABS(actual_pnl) + gas_cost), 0) as totalLoss
+      FROM trades WHERE timestamp >= ? AND actual_pnl < 0 AND status != 'paper'
+    `).get(todayStart) as any;
+
+    const isPaused = getSystemState('system_paused') === 'true';
+    const isKilled = getSystemState('kill_switch') === 'true';
+    const maxTrade = '10 ETH';
+    const maxDailyLoss = '0.5 ETH';
+    const loss = todayLoss?.totalLoss ?? 0;
+
+    ctx.reply(
+      `🛡 RISK STATUS\n━━━━━━━━━━━━━━━━━━━\n` +
+      `  System    ${isKilled ? '🛑 KILLED' : isPaused ? '🔴 PAUSED' : '🟢 ACTIVE'}\n` +
+      `  Max trade ${maxTrade}\n` +
+      `  Daily cap ${maxDailyLoss}\n` +
+      `  Used      $${loss.toFixed(2)}\n` +
+      `  Kill sw   ${isKilled ? 'ENGAGED' : 'off'}`
+    );
+  });
+
+  bot.command('kill', (ctx) => {
+    setSystemState('system_paused', 'true');
+    setSystemState('kill_switch', 'true');
+    insertAgentDecision({
+      timestamp: Math.floor(Date.now() / 1000),
+      decision: 'KILL_SWITCH',
+      pairId: null,
+      chain: 'all',
+      reasoning: 'Kill switch engaged via Telegram',
+      oldValue: 'false',
+      newValue: 'true'
+    });
+    insertIncident({
+      timestamp: Math.floor(Date.now() / 1000),
+      severity: 'CRITICAL',
+      category: 'kill_switch',
+      chain: null,
+      summary: 'Kill switch engaged by operator',
+      detailsJson: '{}',
+      autoAction: 'system_paused + kill_switch',
+      status: 'open',
+    });
+    ctx.reply('🛑 KILL SWITCH ENGAGED\n  All trading stopped\n  Use /unkill then /resume to restart');
+  });
+
+  bot.command('unkill', (ctx) => {
+    setSystemState('kill_switch', 'false');
+    resolveIncidentsByCategory('kill_switch', null, 'operator disengaged');
+    insertAgentDecision({
+      timestamp: Math.floor(Date.now() / 1000),
+      decision: 'KILL_SWITCH_DISENGAGED',
+      pairId: null,
+      chain: 'all',
+      reasoning: 'Kill switch disengaged via Telegram',
+      oldValue: 'true',
+      newValue: 'false'
+    });
+    ctx.reply('✅ Kill switch disengaged\n  System still paused — use /resume to restart');
+  });
+
+  bot.command('diag', async (ctx) => {
+    try {
+      const heartbeats = getHeartbeats();
+      const now = Math.floor(Date.now() / 1000);
+      const chains = ['base', 'arbitrum', 'zksync'];
+      const openIncidents = getOpenIncidents();
+
+      let msg = `🔍 DIAGNOSTIC · ${new Date().toISOString().slice(0, 19)}Z\n━━━━━━━━━━━━━━━━━━━\n`;
+
+      // Per-chain heartbeat
+      for (const chain of chains) {
+        const hb = heartbeats.find(h => h.chain === chain);
+        if (!hb) {
+          msg += `  ${chain.padEnd(10)}  ⚪ No data\n`;
+          continue;
+        }
+        const age = now - hb.timestamp;
+        const icon = age < 180 ? '✅' : '🔴';
+        msg += `  ${chain.padEnd(10)}  ${icon} ${age}s ago · ${hb.poolsCount} pools\n`;
+      }
+
+      // Open incidents
+      if (openIncidents.length > 0) {
+        msg += `  Incidents   ⚠️ ${openIncidents.length} open\n`;
+        msg += `━━━━━━━━━━━━━━━━━━━\n`;
+        for (const inc of openIncidents.slice(0, 5)) {
+          const sIcon = inc.severity === 'CRITICAL' ? '🔴' : '⚠️';
+          const age = now - inc.timestamp;
+          const ageStr = age < 3600 ? `${Math.round(age / 60)}m` : `${Math.round(age / 3600)}h`;
+          msg += `  #${inc.id} ${sIcon} ${inc.summary.slice(0, 40)} · ${ageStr} ago\n`;
+        }
+      } else {
+        msg += `  Incidents   ✅ None open\n`;
+      }
+
+      await ctx.reply(msg);
+    } catch (err: unknown) {
+      log.error({ err }, '/diag command failed');
+      await ctx.reply('❌ Diagnostic failed.');
+    }
+  });
+
+  bot.command('watchdog', (ctx) => {
+    const args = (ctx.message as any)?.text?.split(' ') ?? [];
+    const param = args[1];
+
+    if (!param || param === 'status') {
+      const interval = getSystemState('watchdog_interval_minutes') ?? '5';
+      const lastRun = getSystemState('watchdog_last_run');
+      const lastResult = getSystemState('watchdog_last_result') ?? 'never';
+      ctx.reply(
+        `🐕 WATCHDOG\n━━━━━━━━━━━━━━━━━━━\n` +
+        `  Interval  ${interval === 'off' ? 'DISABLED' : `${interval}min`}\n` +
+        `  Last run  ${lastRun ? new Date(parseInt(lastRun) * 1000).toISOString().slice(11, 19) + 'Z' : 'never'}\n` +
+        `  Result    ${lastResult}`
+      );
+      return;
+    }
+
+    if (param === 'off') {
+      setSystemState('watchdog_interval_minutes', 'off');
+      ctx.reply('🐕 Watchdog DISABLED');
+      return;
+    }
+
+    const minutes = parseInt(param, 10);
+    if (isNaN(minutes) || minutes < 2 || minutes > 30) {
+      ctx.reply('Usage: /watchdog [2-30|off|status]');
+      return;
+    }
+
+    setSystemState('watchdog_interval_minutes', String(minutes));
+    ctx.reply(`🐕 Watchdog interval set to ${minutes}min`);
+  });
+
   // Start bot
   bot.launch().catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Telegram bot failed to launch'));
 
@@ -748,7 +927,12 @@ export function initTelegramBot(): Telegraf {
 export function sendTelegramMessage(text: string) {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!bot || !chatId) return;
-  bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' }).catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Failed to send Telegram message'));
+  bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' })
+    .catch(() => {
+      // Retry without parse mode if Markdown fails
+      bot.telegram.sendMessage(chatId, text.replace(/[*_`]/g, ''))
+        .catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Failed to send Telegram message'));
+    });
 }
 
 // Daily summary — explains what happened, not just vanity totals
