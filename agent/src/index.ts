@@ -105,6 +105,18 @@ async function main() {
     }
   }, 30 * 60 * 1000);
 
+  // Ops Agent heartbeat: 30s interval — scanners check this for dead man's switch
+  setInterval(() => {
+    try {
+      setSystemState('ops_agent_heartbeat', String(Math.floor(Date.now() / 1000)));
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error writing ops agent heartbeat');
+    }
+  }, 30 * 1000);
+
+  // Write initial heartbeat immediately
+  setSystemState('ops_agent_heartbeat', String(Math.floor(Date.now() / 1000)));
+
   logger.info('All agent loops started.');
 
   // Graceful shutdown
