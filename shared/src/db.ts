@@ -9,6 +9,7 @@ import type {
   AgentDecision,
   DailySummary,
   SystemState,
+  Incident,
 } from './types';
 import type {
   RouteDecisionRecord,
@@ -236,6 +237,24 @@ function createSchema(): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_brain_actions_chain_ts ON brain_actions(chain, timestamp);
+
+    CREATE TABLE IF NOT EXISTS incidents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp INTEGER NOT NULL,
+      severity TEXT NOT NULL CHECK(severity IN ('CRITICAL','WARNING','INFO')),
+      category TEXT NOT NULL,
+      chain TEXT,
+      summary TEXT NOT NULL,
+      details_json TEXT NOT NULL DEFAULT '{}',
+      auto_action TEXT,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','auto_resolved','manually_resolved')),
+      resolved_at INTEGER,
+      resolution_note TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status);
+    CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents(severity, status);
+    CREATE INDEX IF NOT EXISTS idx_incidents_ts ON incidents(timestamp);
 
   `);
 
@@ -815,5 +834,53 @@ export function getRecentBrainActions(
     getDb()
       .prepare('SELECT * FROM brain_actions ORDER BY timestamp DESC LIMIT ?')
       .all(limit) as Record<string, unknown>[]
+  );
+}
+
+// --- Incidents ---
+
+export function insertIncident(incident: Omit<Incident, 'id' | 'resolvedAt' | 'resolutionNote'>): number {
+  const stmt = getDb().prepare(`
+    INSERT INTO incidents (timestamp, severity, category, chain, summary, details_json, auto_action, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const result = stmt.run(
+    incident.timestamp, incident.severity, incident.category, incident.chain,
+    incident.summary, incident.detailsJson, incident.autoAction, incident.status
+  );
+  return result.lastInsertRowid as number;
+}
+
+export function resolveIncident(id: number, status: 'auto_resolved' | 'manually_resolved', note?: string): void {
+  getDb().prepare(`
+    UPDATE incidents SET status = ?, resolved_at = ?, resolution_note = ?
+    WHERE id = ? AND status = 'open'
+  `).run(status, Math.floor(Date.now() / 1000), note ?? null, id);
+}
+
+export function resolveIncidentsByCategory(category: string, chain: string | null, note?: string): void {
+  const now = Math.floor(Date.now() / 1000);
+  if (chain) {
+    getDb().prepare(`
+      UPDATE incidents SET status = 'auto_resolved', resolved_at = ?, resolution_note = ?
+      WHERE category = ? AND chain = ? AND status = 'open'
+    `).run(now, note ?? 'condition cleared', category, chain);
+  } else {
+    getDb().prepare(`
+      UPDATE incidents SET status = 'auto_resolved', resolved_at = ?, resolution_note = ?
+      WHERE category = ? AND status = 'open'
+    `).run(now, note ?? 'condition cleared', category);
+  }
+}
+
+export function getOpenIncidents(): Incident[] {
+  return mapRows<Incident>(
+    getDb().prepare(`SELECT * FROM incidents WHERE status = 'open' ORDER BY severity, timestamp DESC`).all() as Record<string, unknown>[]
+  );
+}
+
+export function getRecentIncidents(limit: number = 20): Incident[] {
+  return mapRows<Incident>(
+    getDb().prepare(`SELECT * FROM incidents ORDER BY timestamp DESC LIMIT ?`).all(limit) as Record<string, unknown>[]
   );
 }
