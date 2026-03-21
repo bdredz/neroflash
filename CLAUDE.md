@@ -118,6 +118,7 @@ After completing work:
 - Archive docs not referenced in 2+ weeks
 - Keep `INDEX.md` under 100 lines — consolidate if growing
 - Every doc must be linked in `INDEX.md` or it doesn't exist
+- **Preserve analysis commentary.** When producing audits, reviews, or cross-AI analysis, include your reasoning, evidence citations, and recommendations — not just raw data. These docs serve as context for any AI (Claude, ChatGPT, etc.) reading the library later. Your analytical input is signal, not noise. Write it down so the next reader acts on delta, not from zero.
 
 ## VPS Quick Reference
 

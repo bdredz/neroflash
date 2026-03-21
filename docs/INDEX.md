@@ -17,6 +17,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [status/2026-03-20-system-audit.md](status/2026-03-20-system-audit.md) | Full evidence-based audit: trade data, brain state, Telegram errors, temperature check | Understanding current system health end-to-end |
 | [status/2026-03-20-log-review-report.md](status/2026-03-20-log-review-report.md) | Detailed log analysis with issue counts and root causes | Debugging production issues |
 | [status/2026-03-20-full-data-report.md](status/2026-03-20-full-data-report.md) | Complete data archive report: all logs + DB exports analyzed | Full system data review |
+| [status/2026-03-21-chatgpt-ops-brain-analysis.md](status/2026-03-21-chatgpt-ops-brain-analysis.md) | Evidence-based analysis of ChatGPT's Ops Brain proposal vs. repo reality | Evaluating observability architecture direction |
 
 ## 2. Specifications (read for understanding system design)
 
