@@ -49,6 +49,7 @@ Read this file first. It tells you where everything is. Each section links to on
 |----------|-----------|---------|
 | [plans/completed/2026-03-19-zksync-scanner-fix.md](plans/completed/2026-03-19-zksync-scanner-fix.md) | 2026-03-19 | HTTP polling for ZKsync (no eth_subscribe) |
 | [plans/completed/2026-03-19-zksync-production-ready.md](plans/completed/2026-03-19-zksync-production-ready.md) | 2026-03-19 | Per-chain price staleness, cross-DEX pairs, polling stability |
+| [plans/completed/2026-03-21-telegram-control-panel.md](plans/completed/2026-03-21-telegram-control-panel.md) | 2026-03-21 | Telegram overhaul: incidents table, dead man's switch, 6 new commands, trade alerts, hourly summary |
 
 ## 6. Archive (historical, do not read unless specifically needed)
 
