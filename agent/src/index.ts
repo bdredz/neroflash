@@ -1,6 +1,6 @@
 import 'dotenv/config';
 
-import { initDatabase, closeDatabase, getSystemState, setSystemState } from 'neroflash-shared';
+import { initDatabase, closeDatabase, getSystemState, setSystemState, getTradesSince, getPairById } from 'neroflash-shared';
 import logger from './logger';
 import { runUpdateKPIsEngine } from './kpi/engine';
 import { evaluatePairLifecycle } from './decisions/pair-lifecycle';
@@ -8,7 +8,7 @@ import { runParameterOptimizer } from './decisions/parameter-optimizer';
 import { runAnomalyDetector } from './decisions/anomaly-detector';
 import { runChainAllocator } from './decisions/chain-allocator';
 import { startFactoryMonitors } from './discovery/pool-factory-monitor';
-import { initTelegramBot, sendDailySummary } from './interface/telegram-bot';
+import { initTelegramBot, sendDailySummary, sendTradeAlert, sendHourlySummary } from './interface/telegram-bot';
 import { runHealthMonitor } from './monitoring/health-monitor';
 import { sendAuditReport } from './monitoring/data-auditor';
 
@@ -17,6 +17,11 @@ async function main() {
 
   // 1. Initialize DB
   initDatabase();
+
+  // Default: trade alerts enabled
+  if (!getSystemState('telegram_trade_alerts')) {
+    setSystemState('telegram_trade_alerts', 'true');
+  }
 
   // 2. Initialize Telegram Bot
   initTelegramBot();
@@ -116,6 +121,54 @@ async function main() {
 
   // Write initial heartbeat immediately
   setSystemState('ops_agent_heartbeat', String(Math.floor(Date.now() / 1000)));
+
+  // Live trade alert checker: 15s interval
+  let lastTradeAlertTs = Math.floor(Date.now() / 1000);
+  setInterval(() => {
+    try {
+      const alertsEnabled = getSystemState('telegram_trade_alerts') === 'true';
+      if (!alertsEnabled) return;
+      const trades = getTradesSince(lastTradeAlertTs).filter(t => t.status !== 'paper');
+      for (const t of trades) {
+        const pair = getPairById(t.pairId);
+        const pairName = pair ? `${pair.tokenIn}/${pair.tokenOut}` : `Pair #${t.pairId}`;
+        sendTradeAlert({
+          id: t.id!,
+          chain: t.chain,
+          status: t.status,
+          actualPnl: t.actualPnl,
+          gasCost: t.gasCost,
+          flashFee: t.flashFee,
+          flashAmount: t.flashAmount,
+          routeType: t.routeType,
+          pairName,
+          txHash: t.txHash,
+        });
+      }
+      if (trades.length > 0) {
+        lastTradeAlertTs = Math.max(...trades.map(t => t.timestamp));
+      }
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in trade alert checker');
+    }
+  }, 15 * 1000);
+
+  // Hourly summary: every hour on the hour
+  setInterval(() => {
+    const now = new Date();
+    if (now.getMinutes() < 5) {
+      const hourKey = `hourly_summary_${now.toISOString().slice(0, 13)}`;
+      const lastSent = getSystemState(hourKey);
+      if (!lastSent) {
+        try {
+          sendHourlySummary();
+          setSystemState(hourKey, '1');
+        } catch (err) {
+          logger.error({ err: err instanceof Error ? err.message : err }, 'Error sending hourly summary');
+        }
+      }
+    }
+  }, 60 * 1000);
 
   logger.info('All agent loops started.');
 

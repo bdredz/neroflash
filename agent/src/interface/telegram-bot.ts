@@ -13,6 +13,7 @@ import {
   getHeartbeats,
   updatePairStatus,
   getTradesSince,
+  getPairById,
   getChainConfig
 } from 'neroflash-shared';
 import type { Trade } from 'neroflash-shared';
@@ -935,128 +936,142 @@ export function sendTelegramMessage(text: string) {
     });
 }
 
-// Daily summary — explains what happened, not just vanity totals
+// Daily summary — clean format with per-chain breakdown
 export function sendDailySummary() {
   const db = getDb();
-  const kpis = calculateSystemKPIs();
-  const heartbeats = getHeartbeats();
   const now = Math.floor(Date.now() / 1000);
   const since24h = now - 24 * 3600;
   const chains = ['base', 'arbitrum', 'zksync'];
+  const dateStr = new Date().toISOString().slice(0, 10);
 
-  let msg = `📈 *Daily Summary — ${new Date().toISOString().slice(0, 10)}*\n\n`;
+  let msg = `📊 DAILY · ${dateStr}\n━━━━━━━━━━━━━━━━━━━\n`;
 
-  // 1. Health status per chain
-  msg += '🏥 *System Health*\n';
+  // Per-chain breakdown
   for (const chain of chains) {
-    const hb = heartbeats.find(h => h.chain === chain);
-    const health = parseScannerHealth(chain);
-    if (!hb) {
-      msg += `  ${chain}: ⚪ No scanner\n`;
-    } else {
-      const age = now - hb.timestamp;
-      const icon = age < 180 ? '🟢' : '🔴';
-      const degraded = health?.degraded ? ' ⚠️' : '';
-      msg += `  ${icon} ${chain}: ${hb.poolsCount} pools | up ${formatUptime(hb.uptimeSeconds)}${degraded}\n`;
-    }
+    const row = db.prepare(`
+      SELECT
+        SUM(CASE WHEN actual_pnl > 0 AND status != 'paper' THEN 1 ELSE 0 END) as wins,
+        SUM(CASE WHEN actual_pnl <= 0 AND status != 'paper' THEN 1 ELSE 0 END) as losses,
+        SUM(CASE WHEN status != 'paper' THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
+      FROM trades WHERE chain = ? AND timestamp >= ?
+    `).get(chain, since24h) as { wins: number; losses: number; netPnl: number } | undefined;
+
+    const wins = row?.wins ?? 0;
+    const losses = row?.losses ?? 0;
+    const net = row?.netPnl ?? 0;
+    const sign = net >= 0 ? '+' : '';
+    msg += `  ${chain.padEnd(10)}  ${wins}W/${losses}L  ${sign}$${net.toFixed(2)}\n`;
   }
 
-  // 2. Route activity (aggregate)
-  msg += '\n📊 *Route Activity*\n';
-  let totalEval = 0;
-  let totalAccepted = 0;
-  for (const hb of heartbeats) {
-    totalEval += hb.routesEvaluated;
-    totalAccepted += hb.paperTrades;
-  }
-  msg += `  Evaluated: ${totalEval}\n`;
-  msg += `  Accepted: ${totalAccepted}\n`;
-  if (totalEval > 0) {
-    msg += `  Rejection rate: ${((1 - totalAccepted / totalEval) * 100).toFixed(1)}%\n`;
-  }
+  // Total line
+  const totals = db.prepare(`
+    SELECT
+      SUM(CASE WHEN actual_pnl > 0 AND status != 'paper' THEN 1 ELSE 0 END) as wins,
+      SUM(CASE WHEN actual_pnl <= 0 AND status != 'paper' THEN 1 ELSE 0 END) as losses,
+      SUM(CASE WHEN status != 'paper' THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl,
+      SUM(CASE WHEN status != 'paper' THEN gas_cost ELSE 0 END) as totalGas
+    FROM trades WHERE timestamp >= ?
+  `).get(since24h) as { wins: number; losses: number; netPnl: number; totalGas: number } | undefined;
 
-  // 3. Rejection reason distribution (aggregate from health summaries)
-  const allReasons: Record<string, number> = {};
-  for (const chain of chains) {
-    const health = parseScannerHealth(chain);
-    if (health?.routeStats?.rejectionReasons) {
-      for (const [reason, count] of Object.entries(health.routeStats.rejectionReasons)) {
-        allReasons[reason] = (allReasons[reason] || 0) + (count as number);
-      }
-    }
-  }
-  const topReasons = Object.entries(allReasons)
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, 5);
-  if (topReasons.length > 0) {
-    msg += '\n🚫 *Top Rejection Reasons*\n';
-    const totalRej = topReasons.reduce((s, [, c]) => s + c, 0);
-    for (const [reason, count] of topReasons) {
-      const pct = totalRej > 0 ? ((count / totalRej) * 100).toFixed(1) : '0';
-      msg += `  ${reason}: ${count} (${pct}%)\n`;
-    }
-  }
+  const totalWins = totals?.wins ?? 0;
+  const totalLosses = totals?.losses ?? 0;
+  const totalLive = totalWins + totalLosses;
+  const totalNet = totals?.netPnl ?? 0;
+  const totalGas = totals?.totalGas ?? 0;
+  const wrPct = totalLive > 0 ? ((totalWins / totalLive) * 100).toFixed(0) : '0';
+  const totalSign = totalNet >= 0 ? '+' : '';
 
-  // 4. Paper performance (24h from trades table)
-  const paperRow = db.prepare(`
-    SELECT COUNT(*) as cnt, AVG(expected_pnl) as avgEv, AVG(detection_ms) as avgDet
-    FROM trades WHERE status = 'paper' AND timestamp >= ?
-  `).get(since24h) as { cnt: number; avgEv: number | null; avgDet: number | null };
-  if (paperRow.cnt > 0) {
-    msg += '\n💰 *Paper Performance (24h)*\n';
-    msg += `  Trades: ${paperRow.cnt}\n`;
-    msg += `  Avg expected P\&L: $${paperRow.avgEv?.toFixed(4) ?? '0'}\n`;
-    msg += `  Avg detection latency: ${paperRow.avgDet?.toFixed(0) ?? '?'}ms\n`;
-  }
-
-  // 5. Top pairs by EV
-  const topPairs = db.prepare(`
-    SELECT chain, dex_a, dex_b, ev_48h, win_rate_48h
-    FROM pairs WHERE status IN ('paper','live','optimized') AND ev_48h > 0
-    ORDER BY ev_48h DESC LIMIT 5
-  `).all() as { chain: string; dex_a: string; dex_b: string; ev_48h: number; win_rate_48h: number }[];
-  if (topPairs.length > 0) {
-    msg += '\n🏆 *Top Pairs by EV*\n';
-    topPairs.forEach((p, i) => {
-      msg += `  ${i + 1}. [${p.chain}] ${p.dex_a}/${p.dex_b} — EV: $${p.ev_48h.toFixed(2)} | WR: ${(p.win_rate_48h * 100).toFixed(1)}%\n`;
-    });
-  }
-
-  // 6. KPI summary
-  msg += '\n📈 *KPI Summary*\n';
-  msg += `  Net P\&L (24h): $${kpis.dailyNetPnl.toFixed(2)}\n`;
-  msg += `  Active pairs: ${kpis.activePairs}\n`;
-  msg += `  Throughput: ${kpis.hourlyThroughput.toFixed(2)} wins/hr\n`;
-
-  // 7. Degradation events
-  const degradations: string[] = [];
-  for (const chain of chains) {
-    const health = parseScannerHealth(chain);
-    if (!health) continue;
-    if (health.price?.healthy === false) degradations.push(`${chain}: price unhealthy`);
-    if (health.stuckLoop) degradations.push(`${chain}: stuck loop`);
-    if (health.rpc?.healthy === false) degradations.push(`${chain}: RPC degraded`);
-    if (health.dbWrite?.healthy === false) degradations.push(`${chain}: DB write failures`);
-    if ((health.websocket?.reconnectCount ?? 0) > 0) {
-      degradations.push(`${chain}: ${health.websocket!.reconnectCount} WS reconnects`);
-    }
-  }
-  if (degradations.length > 0) {
-    msg += '\n⚠️ *Degradation Events*\n';
-    for (const d of degradations) {
-      msg += `  ${d}\n`;
-    }
-  }
+  msg += `━━━━━━━━━━━━━━━━━━━\n`;
+  msg += `  TOTAL  ${totalWins}W/${totalLosses}L  ${wrPct}% WR  ${totalSign}$${totalNet.toFixed(2)}\n`;
+  msg += `  Gas $${totalGas.toFixed(2)}`;
 
   sendTelegramMessage(msg);
+}
+
+export function sendHourlySummary() {
+  const db = getDb();
+  const now = Math.floor(Date.now() / 1000);
+  const since = now - 3600;
+  const hourStr = new Date((now - 3600) * 1000).toISOString().slice(11, 13) + ':00';
+
+  const summary = db.prepare(`
+    SELECT
+      COUNT(*) as total,
+      SUM(CASE WHEN actual_pnl > 0 AND status != 'paper' THEN 1 ELSE 0 END) as wins,
+      SUM(CASE WHEN actual_pnl <= 0 AND status != 'paper' THEN 1 ELSE 0 END) as losses,
+      SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
+      SUM(CASE WHEN status != 'paper' THEN actual_pnl ELSE 0 END) as grossPnl,
+      SUM(CASE WHEN status != 'paper' THEN gas_cost ELSE 0 END) as totalGas,
+      SUM(CASE WHEN status != 'paper' THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
+    FROM trades WHERE timestamp >= ?
+  `).get(since) as any;
+
+  const liveTotal = (summary?.wins ?? 0) + (summary?.losses ?? 0) + (summary?.reverts ?? 0);
+  if (liveTotal === 0) return; // Skip if no live trades
+
+  const wins = summary?.wins ?? 0;
+  const losses = summary?.losses ?? 0;
+  const reverts = summary?.reverts ?? 0;
+  const wrPct = liveTotal > 0 ? ((wins / liveTotal) * 100).toFixed(0) : '0';
+  const net = summary?.netPnl ?? 0;
+  const gas = summary?.totalGas ?? 0;
+
+  // Best trade
+  const best = db.prepare(`
+    SELECT actual_pnl, chain, route_type, pair_id
+    FROM trades WHERE timestamp >= ? AND status != 'paper' AND actual_pnl > 0
+    ORDER BY actual_pnl DESC LIMIT 1
+  `).get(since) as any;
+
+  let bestStr = '';
+  if (best) {
+    const pair = getPairById(best.pair_id);
+    const pairName = pair ? `${pair.dexA}/${pair.dexB}` : `#${best.pair_id}`;
+    bestStr = `\n  Best +$${best.actual_pnl.toFixed(2)} ${pairName}`;
+  }
+
+  sendTelegramMessage(
+    `📊 HOUR · ${hourStr} UTC\n━━━━━━━━━━━━━━━━━━━\n` +
+    `  ${wins}W · ${losses}L · ${reverts}R · ${wrPct}% WR\n` +
+    `  Net $${net.toFixed(2)} · Gas $${gas.toFixed(2)}` +
+    bestStr
+  );
 }
 
 export function sendAnomalyAlert(type: string, chain: string, details: string, action: string) {
   sendTelegramMessage(`🚨 *ANOMALY: ${type}*\nChain: ${chain}\nDetails: ${details}\nAction: ${action}`);
 }
 
-export function sendTradeAlert(tradeId: number, chain: string, profit: number, pairInfo: string) {
-  const alertsEnabled = getSystemState('telegram_trade_alerts') === 'true';
-  if (!alertsEnabled) return;
-  sendTelegramMessage(`✅ Trade #${tradeId} on ${chain}: +$${profit.toFixed(2)} (${pairInfo})`);
+export function sendTradeAlert(trade: {
+  id: number;
+  chain: string;
+  status: string;
+  actualPnl: number;
+  gasCost: number;
+  flashFee: number;
+  flashAmount: string;
+  routeType: string;
+  pairName: string;
+  txHash: string;
+}) {
+  const net = trade.actualPnl - trade.gasCost - trade.flashFee;
+
+  if (trade.status === 'success' && trade.actualPnl > 0) {
+    sendTelegramMessage(
+      `🟢 WIN +$${trade.actualPnl.toFixed(2)} · ${trade.pairName} · ${trade.chain}\n` +
+      `  ${trade.routeType} · ${trade.flashAmount} flash\n` +
+      `  Gas $${trade.gasCost.toFixed(2)} · Net $${net.toFixed(2)}`
+    );
+  } else if (trade.status === 'reverted') {
+    sendTelegramMessage(
+      `🔻 REVERTED · ${trade.pairName} · ${trade.chain}\n` +
+      `  ${trade.routeType} · Gas lost $${trade.gasCost.toFixed(2)}`
+    );
+  } else {
+    sendTelegramMessage(
+      `🔻 LOSS -$${Math.abs(net).toFixed(2)} · ${trade.pairName} · ${trade.chain}\n` +
+      `  ${trade.routeType} · ${trade.flashAmount} flash\n` +
+      `  Gas $${trade.gasCost.toFixed(2)} · Net $${net.toFixed(2)}`
+    );
+  }
 }
