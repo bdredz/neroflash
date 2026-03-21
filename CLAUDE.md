@@ -109,6 +109,12 @@ When facing a tradeoff:
 - `git branch -d` merged feature branches
 - `git status` → verify no uncommitted changes remain
 
+### 7. Evolve
+- If a gap caused a miss or the operator gives a new directive, update CLAUDE.md and/or memory now — not next session
+- Changes must be: surgical (1-3 lines), additive (don't remove working rules), and evidence-based (triggered by actual miss or explicit directive, not hypothetical)
+- Never change Imperatives or Evidence-Based Decision Rules without operator approval
+- Log what changed and why in the commit message
+
 ## VPS Quick Reference
 
 ```
