@@ -1,0 +1,4 @@
+chain,timestamp,pools_count,routes_evaluated,paper_trades,uptime_seconds
+arbitrum,1774095737,11,3878,0,137941
+base,1774095737,6,2261,0,137941
+zksync,1774095737,12,0,0,137941

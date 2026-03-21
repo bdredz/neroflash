@@ -1,0 +1,2 @@
+id,timestamp,decision,pair_id,chain,reasoning,old_value,new_value
+1,1773980019,MANUAL_PAUSE,,all,"Paused via Telegram command",false,true
