@@ -56,43 +56,13 @@ When facing a tradeoff:
 - **Is it a shortcut that sacrifices reliability?** → Don't.
 - **Are you unsure of the impact?** → Ask the operator.
 
-## Git & Deploy Protocol
+## Branch Rules
 
-### Collaboration Check (BEFORE any shared-state action)
-Before git push, VPS deploy, PM2 restart, or DB migration:
-1. `git worktree list` — check for active worktrees (another agent may be working)
-2. `git status` — check for uncommitted changes from another session
-3. `git log --oneline -5` — verify you recognize the recent commits
-4. If anything unexpected → **stop and ask the operator**. Never force-push or overwrite.
-
-### Branch Rules
 - **`main`** is production. All work lands here via direct commit or merge.
 - **Feature branches**: use `feat/{description}` for multi-step work. Merge to main when done.
 - **Worktrees**: use for parallel isolation. Clean up after merge: `git worktree remove <path>`.
 - After merge, always delete the feature branch: `git branch -d feat/{name}`.
-
-### Commit Protocol
-1. `npm run build` — must pass before any commit
-2. Stage specific files — never `git add .` (risks `.env`, `data/`, `node_modules/`)
-3. Concise commit messages: `fix:`, `feat:`, `chore:`, `docs:` prefixes
-4. One logical change per commit
-
-### Deploy & Verify
-```bash
-# 1. Push
-git push origin main
-
-# 2. Deploy
-ssh -i ~/.ssh/neroflash.pem ubuntu@3.218.152.64 \
-  "cd /home/ubuntu && git pull origin main && npm run build && pm2 restart all"
-
-# 3. Verify (ALL must pass)
-ssh ... "pm2 status"                              # all 4 processes 'online'
-ssh ... "sleep 10 && tail -5 /home/ubuntu/logs/base-scanner-out.log"      # events flowing
-ssh ... "tail -5 /home/ubuntu/logs/zksync-scanner-out.log"  # polling active
-ssh ... "tail -5 /home/ubuntu/logs/ops-agent-out.log"       # no crash loops
-```
-"Verified" means: processes online + logs show activity + no error spam. Not just `pm2 status`.
+- If `git worktree list`, `git status`, or `git log` show anything unexpected → **stop and ask the operator**.
 
 ## Code Standards
 
@@ -104,21 +74,40 @@ ssh ... "tail -5 /home/ubuntu/logs/ops-agent-out.log"       # no crash loops
 
 ## Housekeeping
 
-After completing work:
-1. Run collaboration check (see above)
-2. Update `docs/status/SYSTEM_STATUS.md` if production state changed
-3. Update `docs/INDEX.md` if new docs were created — no orphan files
-4. Move completed plans from `plans/active/` to `plans/completed/`
-5. Clean up worktrees: `git worktree list` → remove any finished ones
-6. Deploy to VPS and verify (see deploy protocol above)
+> Run after: any commit, any deploy, any plan completion, end of session. No exceptions. Top-to-bottom.
 
-### Doc Library Rules
-- Follow naming conventions in `docs/INDEX.md` → Doc Library Protocol section
+### 1. Build & Test
+- `npm run build` — must pass before anything else
+
+### 2. Git
+- Stage specific files (never `git add .`)
+- Commit with prefix: `fix:`, `feat:`, `chore:`, `docs:`
+- One logical change per commit
+- Merge feature branches to main, delete branch + worktree
+
+### 3. Library
+- Update `docs/status/SYSTEM_STATUS.md` if production state changed
+- Update `docs/INDEX.md` if any docs were created, moved, or deleted — no orphan files
+- Move completed plans: `plans/active/` → `plans/completed/`
 - Status reports: date-prefixed, never overwrite — stack them
-- Archive docs not referenced in 2+ weeks
-- Keep `INDEX.md` under 100 lines — consolidate if growing
-- Every doc must be linked in `INDEX.md` or it doesn't exist
-- **Preserve analysis commentary.** When producing audits, reviews, or cross-AI analysis, include your reasoning, evidence citations, and recommendations — not just raw data. These docs serve as context for any AI (Claude, ChatGPT, etc.) reading the library later. Your analytical input is signal, not noise. Write it down so the next reader acts on delta, not from zero.
+- Preserve analysis commentary in status/review docs (reasoning is signal, not noise)
+- Follow naming conventions in `docs/INDEX.md` → Doc Library Protocol section
+
+### 4. Memory
+- Update `memory/project_status.md` if system capabilities, components, or blockers changed
+- Update `memory/MEMORY.md` index if new memory files were created
+- Create `memory/feedback_*.md` for new operator directives or learnings
+
+### 5. Deploy
+- `git push origin main`
+- SSH deploy: `cd /home/ubuntu && git pull origin main && npm run build && pm2 restart all`
+- Verify: `pm2 status` (all online) + `tail` logs (activity flowing, no error spam)
+- "Verified" = processes online + logs show activity + no crash loops. Not just `pm2 status`.
+
+### 6. Cleanup
+- `git worktree list` → remove finished worktrees
+- `git branch -d` merged feature branches
+- `git status` → verify no uncommitted changes remain
 
 ## VPS Quick Reference
 
