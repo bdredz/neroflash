@@ -252,6 +252,20 @@ export interface Incident {
   resolutionNote: string | null;
 }
 
+// --- Telegram Log ---
+
+export type TelegramLogCategory = 'incident' | 'lifecycle' | 'health' | 'command';
+
+export interface TelegramLogEntry {
+  id: number;
+  timestamp: number;
+  category: TelegramLogCategory;
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  message: string;
+  chain: string | null;
+  incidentId: number | null;
+}
+
 // --- Notification Types ---
 
 export interface Notification {

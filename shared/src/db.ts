@@ -10,6 +10,8 @@ import type {
   DailySummary,
   SystemState,
   Incident,
+  TelegramLogCategory,
+  TelegramLogEntry,
 } from './types';
 import type {
   RouteDecisionRecord,
@@ -271,6 +273,19 @@ function createSchema(): void {
       warnings_json TEXT NOT NULL DEFAULT '[]',
       full_output TEXT NOT NULL DEFAULT ''
     );
+
+    CREATE TABLE IF NOT EXISTS telegram_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp INTEGER NOT NULL,
+      category TEXT NOT NULL CHECK(category IN ('incident','lifecycle','health','command')),
+      severity TEXT NOT NULL CHECK(severity IN ('CRITICAL','WARNING','INFO')),
+      message TEXT NOT NULL,
+      chain TEXT,
+      incident_id INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_telegram_log_ts ON telegram_log(timestamp);
+    CREATE INDEX IF NOT EXISTS idx_telegram_log_cat ON telegram_log(category, timestamp);
 
   `);
 
@@ -968,4 +983,50 @@ export function getRecentIncidents(limit: number = 20): Incident[] {
   return mapRows<Incident>(
     getDb().prepare(`SELECT * FROM incidents ORDER BY timestamp DESC LIMIT ?`).all(limit) as Record<string, unknown>[]
   );
+}
+
+// --- Telegram Log ---
+
+export function insertTelegramLog(entry: {
+  category: TelegramLogCategory;
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  message: string;
+  chain?: string | null;
+  incidentId?: number | null;
+}): void {
+  getDb().prepare(`
+    INSERT INTO telegram_log (timestamp, category, severity, message, chain, incident_id)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    Math.floor(Date.now() / 1000),
+    entry.category, entry.severity, entry.message,
+    entry.chain ?? null, entry.incidentId ?? null
+  );
+}
+
+export function getRecentTelegramMessages(since?: number, limit: number = 100): TelegramLogEntry[] {
+  if (since) {
+    return mapRows<TelegramLogEntry>(
+      getDb().prepare(`SELECT * FROM telegram_log WHERE timestamp >= ? ORDER BY timestamp ASC LIMIT ?`)
+        .all(since, limit) as Record<string, unknown>[]
+    );
+  }
+  return mapRows<TelegramLogEntry>(
+    getDb().prepare(`SELECT * FROM telegram_log ORDER BY timestamp DESC LIMIT ?`)
+      .all(limit) as Record<string, unknown>[]
+  );
+}
+
+export function countRecentIncidentReopens(category: string, chain: string | null, windowSeconds: number): number {
+  const since = Math.floor(Date.now() / 1000) - windowSeconds;
+  if (chain) {
+    const row = getDb().prepare(`
+      SELECT COUNT(*) as cnt FROM incidents WHERE category = ? AND chain = ? AND timestamp >= ?
+    `).get(category, chain, since) as { cnt: number };
+    return row.cnt;
+  }
+  const row = getDb().prepare(`
+    SELECT COUNT(*) as cnt FROM incidents WHERE category = ? AND timestamp >= ?
+  `).get(category, since) as { cnt: number };
+  return row.cnt;
 }

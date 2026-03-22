@@ -20,6 +20,7 @@ import {
   clearPauseState,
   getPauseState,
   getActivePauses,
+  insertTelegramLog,
 } from 'neroflash-shared';
 import type { Trade, PauseState } from 'neroflash-shared';
 import logger from '../logger';
@@ -1135,15 +1136,55 @@ export function initTelegramBot(): Telegraf {
 
 // getScannerHealthSummary replaced by shared parseScannerHealth in monitoring/scanner-health-types.ts
 
-export function sendTelegramMessage(text: string) {
+export interface TelegramMessageMeta {
+  category?: 'incident' | 'lifecycle' | 'health' | 'command';
+  severity?: 'CRITICAL' | 'WARNING' | 'INFO';
+  chain?: string | null;
+  incidentId?: number | null;
+}
+
+export function sendTelegramMessage(text: string, meta?: TelegramMessageMeta) {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!bot || !chatId) return;
+
+  // Infer category/severity from message content when not provided
+  const category = meta?.category ?? inferCategory(text);
+  const severity = meta?.severity ?? inferSeverity(text);
+
+  insertTelegramLog({
+    category,
+    severity,
+    message: text.replace(/[*_`]/g, ''),
+    chain: meta?.chain ?? inferChain(text),
+    incidentId: meta?.incidentId ?? null,
+  });
+
   bot.telegram.sendMessage(chatId, text, { parse_mode: 'Markdown' })
     .catch(() => {
       // Retry without parse mode if Markdown fails
       bot.telegram.sendMessage(chatId, text.replace(/[*_`]/g, ''))
         .catch((err: unknown) => log.error({ err: err instanceof Error ? err.message : err }, 'Failed to send Telegram message'));
     });
+}
+
+function inferCategory(text: string): 'incident' | 'lifecycle' | 'health' | 'command' {
+  if (/CRITICAL|WARNING|RECOVERED|Failures|Degraded|Quarantine|Scanner Down|DEAD MAN/i.test(text)) return 'incident';
+  if (/GRADUATED|golive|gopaper|kill|unkill|Auto-resumed|deployed/i.test(text)) return 'lifecycle';
+  if (/DAILY|summary|audit|status/i.test(text)) return 'health';
+  return 'health';
+}
+
+function inferSeverity(text: string): 'CRITICAL' | 'WARNING' | 'INFO' {
+  if (/🔴|CRITICAL|DEAD MAN|kill/i.test(text)) return 'CRITICAL';
+  if (/⚠️|WARNING/i.test(text)) return 'WARNING';
+  return 'INFO';
+}
+
+function inferChain(text: string): string | null {
+  if (/\bbase\b/i.test(text)) return 'base';
+  if (/\barbitrum\b/i.test(text)) return 'arbitrum';
+  if (/\bzksync\b/i.test(text)) return 'zksync';
+  return null;
 }
 
 // Daily summary — clean format with per-chain breakdown

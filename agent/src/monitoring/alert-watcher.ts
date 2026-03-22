@@ -1,7 +1,7 @@
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { parseBrainHealth, parseBrainReview } from './brain-health-types';
 import { parseScannerHealth } from './scanner-health-types';
-import { insertIncident, resolveIncidentsByCategory, getActiveChainNames } from 'neroflash-shared';
+import { insertIncident, resolveIncidentsByCategory, getActiveChainNames, countRecentIncidentReopens } from 'neroflash-shared';
 
 // ---------------------------------------------------------------------------
 // Proactive alert watcher
@@ -14,6 +14,8 @@ import { insertIncident, resolveIncidentsByCategory, getActiveChainNames } from 
 const EXPECTED_CHAINS = getActiveChainNames();
 const TX_BUILD_FAIL_THRESHOLD = 5;
 const STARTUP_GRACE_MS = 90_000; // suppress transient alerts for 90s after boot
+const ESCALATION_REOPEN_THRESHOLD = 3; // re-opens in window → escalate to CRITICAL
+const ESCALATION_WINDOW_S = 1800; // 30 minutes
 const startupTime = Date.now();
 
 // Deduplication: chain -> set of currently-active condition keys
@@ -58,21 +60,34 @@ async function checkCondition(
 
   if (isTriggered && !wasAlerted) {
     alerts.add(condition);
-    await sendTelegramMessage(alertMsg);
-    insertIncident({
+
+    // Escalate if same condition keeps re-opening (persistent root cause)
+    const reopens = countRecentIncidentReopens(condition, chain, ESCALATION_WINDOW_S);
+    const effectiveSeverity = reopens >= ESCALATION_REOPEN_THRESHOLD ? 'CRITICAL' : severity;
+    const effectiveMsg = reopens >= ESCALATION_REOPEN_THRESHOLD
+      ? alertMsg.replace(/⚠️ WARNING/, '🔴 PERSISTENT') + `\n  Re-opened ${reopens}x in 30min — investigate root cause`
+      : alertMsg;
+
+    const incidentId = insertIncident({
       timestamp: Math.floor(Date.now() / 1000),
-      severity,
+      severity: effectiveSeverity,
       category: condition,
       chain,
-      summary: alertMsg.replace(/[*_`]/g, ''),
+      summary: effectiveMsg.replace(/[*_`]/g, ''),
       detailsJson,
       autoAction: null,
       status: 'open',
     });
+    await sendTelegramMessage(effectiveMsg, {
+      category: 'incident',
+      severity: effectiveSeverity,
+      chain,
+      incidentId,
+    });
   } else if (!isTriggered && wasAlerted) {
     alerts.delete(condition);
     if (recoveryMsg !== null) {
-      await sendTelegramMessage(recoveryMsg);
+      await sendTelegramMessage(recoveryMsg, { category: 'incident', severity: 'INFO', chain });
     }
     resolveIncidentsByCategory(condition, chain, 'auto-recovered');
   }
