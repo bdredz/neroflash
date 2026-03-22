@@ -250,15 +250,19 @@ function checkPipelineLatency(): AuditCheck {
 
     const freshnessMs = health.websocket?.freshnessMs;
     if (freshnessMs == null) {
-      // HTTP-polling chains may not report freshnessMs — skip gracefully
       details.push(`${chain}: N/A (HTTP poll)`);
       continue;
     }
 
-    if (freshnessMs > 2000) {
-      fails.push(`${chain}: ${freshnessMs}ms (>2000ms)`);
-    } else if (freshnessMs > 500) {
-      warns.push(`${chain}: ${freshnessMs}ms (>500ms)`);
+    // Per-chain thresholds from ChainConfig — calibrated to actual chain Chainlink heartbeat
+    const chainConfig = getChainConfig(chain);
+    const warnMs = chainConfig.pipelineLatencyWarnMs ?? 500;
+    const failMs = chainConfig.pipelineLatencyFailMs ?? 2000;
+
+    if (freshnessMs > failMs) {
+      fails.push(`${chain}: ${freshnessMs}ms (>${failMs}ms)`);
+    } else if (freshnessMs > warnMs) {
+      warns.push(`${chain}: ${freshnessMs}ms (>${warnMs}ms)`);
     } else {
       details.push(`${chain}: ${freshnessMs}ms`);
     }
@@ -337,33 +341,64 @@ function checkDataAccumulation(): AuditCheck {
   return { name: 'Data accumulation', severity: 'PASS', detail: details.join(' · ') || 'Pairs building history', section: 'progress' };
 }
 
-function checkGraduationProgress(): AuditCheck {
+function checkPerformanceByPhase(): AuditCheck {
   const db = getDb();
   const details: string[] = [];
-  let anyCollecting = false;
+  let worstSeverity: Severity = 'PASS';
 
   for (const chain of EXPECTED_CHAINS) {
     const phase = getSystemPhase(chain);
 
-    if (phase === 'live') {
-      details.push(`${chain}: LIVE ✓`);
-      continue;
+    if (phase === 'paper-collecting') {
+      // Pre-graduation: show count toward gate — this metric drives the go-live decision
+      const paperRow = db.prepare(
+        "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status = 'paper'"
+      ).get(chain) as { count: number };
+      const count = paperRow.count;
+      const pct = Math.min(100, Math.floor((count / PAPER_GRADUATION_THRESHOLD) * 100));
+      details.push(`${chain}: ${count}/${PAPER_GRADUATION_THRESHOLD} paper (${pct}%)`);
+      if (worstSeverity === 'PASS') worstSeverity = 'INFO';
+
+    } else if (phase === 'paper-ready') {
+      // Ready to graduate: show paper stats that drive the go-live confidence
+      const statsRow = db.prepare(`
+        SELECT COUNT(*) as total,
+          SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+          ROUND(AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END), 4) as avg_win
+        FROM trades WHERE chain = ? AND status = 'paper'
+      `).get(chain) as { total: number; wins: number; avg_win: number | null };
+      const winRate = statsRow.total > 0 ? ((statsRow.wins / statsRow.total) * 100).toFixed(1) : '0';
+      details.push(`${chain}: READY — ${statsRow.total} paper, ${winRate}% win rate`);
+      if (worstSeverity === 'PASS') worstSeverity = 'INFO';
+
+    } else {
+      // LIVE: show what matters — win/loss/revert since go-live, net profit
+      const liveRow = db.prepare(`
+        SELECT COUNT(*) as total,
+          SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as wins,
+          SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
+          SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as fails,
+          ROUND(SUM(actual_pnl - gas_cost - flash_fee), 4) as net_pnl
+        FROM trades WHERE chain = ? AND status != 'paper'
+      `).get(chain) as { total: number; wins: number; reverts: number; fails: number; net_pnl: number | null };
+
+      if (liveRow.total === 0) {
+        details.push(`${chain}: LIVE — 0 trades (awaiting first execution)`);
+        if (worstSeverity === 'PASS') worstSeverity = 'INFO';
+      } else {
+        const net = liveRow.net_pnl ?? 0;
+        const winRate = ((liveRow.wins / liveRow.total) * 100).toFixed(1);
+        details.push(`${chain}: ${liveRow.wins}W/${liveRow.total - liveRow.wins - liveRow.reverts}L/${liveRow.reverts}R ${winRate}% $${net.toFixed(2)} net`);
+        // If live and losing money or high revert rate, that's a real signal
+        if (net < 0 && liveRow.total >= 5) worstSeverity = 'WARN';
+        if (liveRow.reverts > liveRow.total * 0.5 && liveRow.total >= 5) worstSeverity = 'WARN';
+      }
     }
-
-    anyCollecting = true;
-    const paperRow = db.prepare(
-      "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status = 'paper'"
-    ).get(chain) as { count: number };
-
-    const count = paperRow.count;
-    const pct = Math.floor((count / PAPER_GRADUATION_THRESHOLD) * 100);
-    details.push(`${chain}: ${count}/${PAPER_GRADUATION_THRESHOLD} (${pct}%)`);
   }
 
-  const severity: Severity = anyCollecting ? 'INFO' : 'PASS';
   return {
-    name: 'Graduation progress',
-    severity,
+    name: 'Performance',
+    severity: worstSeverity,
     detail: details.join(' · '),
     section: 'progress'
   };
@@ -448,7 +483,7 @@ export function runDataAudit(): AuditReport {
     checkRejectionDistribution(),
     checkSimulationCoverage(),
     // Progress
-    checkGraduationProgress(),
+    checkPerformanceByPhase(),
     checkDataAccumulation(),
     // Infrastructure
     checkScannerUptime(),

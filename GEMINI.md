@@ -39,6 +39,24 @@ Read `SYSTEM_STATUS.md` before any operational task. Read `ARCHITECTURE.md` befo
 - Always verify subagent output before committing — trust but verify.
 - Read `docs/INDEX.md` to find the right doc instead of scanning all files.
 
+## Imperative Alignment Gate
+
+> Before recommending any solution, metric, check, or change — pass through this gate.
+> If any answer is "no" or unclear, stop and re-derive from imperatives.
+
+1. **Imperative trace**: Which imperative does this serve? Name it explicitly.
+2. **Elite performance test**: Does this drive measurable improvement, or is it aesthetic/cosmetic?
+3. **Data quality test**: Does the data this produces enable elite decisions? Or does it create noise?
+4. **Completeness test**: Does this solve the root cause from imperative alignment, or just address the surface symptom?
+5. **End state test**: What imperative-aligned outcome does this achieve? State it in one sentence.
+6. **Cascade test**: If this solution were running for 30 days, would it still surface the right questions? Or would it become stale/noisy?
+
+**Deterministic enforcement:**
+- If a metric always passes → it's not measuring anything → remove or evolve it.
+- If a metric always warns → the threshold is wrong → calibrate to reality.
+- If a recommendation feels "nice to have" → it's not imperative-derived → re-derive or discard.
+- If you cannot name the imperative → you cannot recommend the solution.
+
 ## Evidence-Based Decision Rules
 
 > When the spec is silent, these rules decide. No interpretation needed.
@@ -51,6 +69,7 @@ Read `SYSTEM_STATUS.md` before any operational task. Read `ARCHITECTURE.md` befo
 6. **Degrade gracefully, crash never.** A scanner with stale prices is better than a crashed scanner. A degraded alert is better than no alert. Always prefer partial function over total failure.
 7. **The repo is the source of truth.** If it's not in code, docs, or config — it doesn't exist. Don't rely on memory, chat, or external docs. Write it down or it will drift.
 8. **Build for the next agent, not the current human.** Every output — logs, reports, state, diagnostics — must be structured and queryable. If the most likely consumer is an agent, the data must be agent-readable first. Human-readable is a free bonus, not the design target.
+9. **Every metric must have a phase-aware lifecycle.** A metric that becomes stale is noise. Noise violates visibility. Metrics evolve with system phase — what matters in paper mode is different from what matters live. If a metric can't drive an elite decision in the current phase, replace it with one that can.
 
 When facing a tradeoff:
 - **Does it improve data quality or uptime?** → Do it.

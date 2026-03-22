@@ -20,7 +20,9 @@ export const CHAINS: Record<string, ChainConfig> = {
     avgGasCostUsd: 0.005,
     flashLoanFeeBps: 5,
     supportsSubscriptions: true,
-    priceMaxAgeMs: 1_800_000 // 30 min — covers 27 min Chainlink heartbeat
+    priceMaxAgeMs: 1_800_000, // 30 min — covers 27 min Chainlink heartbeat
+    pipelineLatencyWarnMs: 2_500, // Base Chainlink heartbeat ~1800ms — warn above 2.5s
+    pipelineLatencyFailMs: 5_000  // Fail only on genuine degradation >5s
   },
   arbitrum: {
     name: "arbitrum",
@@ -34,7 +36,9 @@ export const CHAINS: Record<string, ChainConfig> = {
     avgGasCostUsd: 0.01,
     flashLoanFeeBps: 5,
     supportsSubscriptions: true,
-    priceMaxAgeMs: 1_800_000 // 30 min — covers 20 min Chainlink heartbeat
+    priceMaxAgeMs: 1_800_000, // 30 min — covers 20 min Chainlink heartbeat
+    pipelineLatencyWarnMs: 500,   // Arbitrum Chainlink updates fast — warn above 500ms
+    pipelineLatencyFailMs: 2_000  // Fail above 2s
   },
   zksync: {
     name: "zksync",

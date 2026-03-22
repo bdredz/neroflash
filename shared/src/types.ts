@@ -22,6 +22,10 @@ export interface ChainConfig {
   priceMaxAgeMs?: number;
   /** Whether this chain is active for scanning, reporting, and decisions. Defaults to true. */
   enabled?: boolean;
+  /** Per-chain pipeline latency WARN threshold (ms). Calibrated to chain's actual Chainlink heartbeat. */
+  pipelineLatencyWarnMs?: number;
+  /** Per-chain pipeline latency FAIL threshold (ms). Calibrated to chain's actual Chainlink heartbeat. */
+  pipelineLatencyFailMs?: number;
 }
 
 export interface DexConfig {
