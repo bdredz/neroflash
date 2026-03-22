@@ -5,7 +5,9 @@ import {
   getSystemState,
   setSystemState,
   insertIncident,
+  insertAgentDecision,
   getActiveChainNames,
+  autoResumeExpiredPauses,
 } from 'neroflash-shared';
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { runAlertWatcher } from './alert-watcher';
@@ -149,19 +151,19 @@ export async function checkPM2DeadMan(): Promise<void> {
 
   if (allStale && !deadManAlerted) {
     deadManAlerted = true;
-    setSystemState('system_paused', 'true');
+    setSystemState('kill_switch', 'true');
     insertIncident({
       timestamp: Math.floor(Date.now() / 1000),
       severity: 'CRITICAL',
       category: 'dead_man',
       chain: null,
-      summary: 'All scanners unresponsive 5+ min — live trading paused',
+      summary: 'All scanners unresponsive 5+ min — kill switch engaged',
       detailsJson: '{}',
-      autoAction: 'system_paused',
+      autoAction: 'kill_switch',
       status: 'open',
     });
     await sendTelegramMessage(
-      `🔴 DEAD MAN · All Scanners\n  No heartbeat 5+ min\n  Live trading AUTO-PAUSED\n  /resume after investigation`,
+      `🔴 DEAD MAN · All Scanners\n  No heartbeat 5+ min\n  Kill switch AUTO-ENGAGED\n  Use /unkill then /resume after investigation`,
     );
   } else if (!allStale && deadManAlerted) {
     // At least one scanner has recovered — reset the flag
@@ -282,6 +284,22 @@ export async function checkGraduationProgress(): Promise<void> {
 // 4. Combined runner
 // ---------------------------------------------------------------------------
 
+async function checkAutoResumePauses(): Promise<void> {
+  const resumed = autoResumeExpiredPauses();
+  for (const chain of resumed) {
+    insertAgentDecision({
+      timestamp: Math.floor(Date.now() / 1000),
+      decision: 'AUTO_RESUME',
+      pairId: null,
+      chain,
+      reasoning: 'Pause TTL expired — auto-resumed',
+      oldValue: 'paused',
+      newValue: 'running'
+    });
+    await sendTelegramMessage(`⏰ Auto-resumed: ${chain}\nPause TTL expired.`);
+  }
+}
+
 export async function runHealthMonitor(): Promise<void> {
   await Promise.allSettled([
     checkScannerHealth(),
@@ -290,5 +308,6 @@ export async function runHealthMonitor(): Promise<void> {
     checkProbabilityBrainQuarantines(),
     checkGraduationProgress(),
     runAlertWatcher(),
+    checkAutoResumePauses(),
   ]);
 }

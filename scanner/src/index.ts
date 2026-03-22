@@ -1,7 +1,7 @@
 import "dotenv/config";
 import pino from "pino";
 import {
-  getSystemState,
+  isChainPaused,
   initDatabase,
   type PriceQuote,
   upsertHeartbeat,
@@ -27,6 +27,7 @@ const logger = pino({ name: "scanner" });
 
 let routesEvaluated = 0;
 let paperTradesLogged = 0;
+let lastPauseLogAt: number | undefined;
 
 async function main(): Promise<void> {
   const startedAtMs = Date.now();
@@ -96,8 +97,27 @@ async function evaluateRoutes(
   }
 ): Promise<void> {
   const { paper, chain, registry, priceService, runtimeHealth, brain } = input;
-  if (getSystemState("system_paused") === "true") {
-    return;
+
+  const pauseCheck = isChainPaused(chain.name);
+  if (pauseCheck.paused) {
+    // Log once per minute, not every event
+    const now = Date.now();
+    if (!lastPauseLogAt || now - lastPauseLogAt > 60_000) {
+      const remaining = pauseCheck.expiresAt
+        ? `${Math.ceil((pauseCheck.expiresAt - now) / 60_000)}m remaining`
+        : 'manual resume required';
+      logger.info(
+        { event: 'system_paused', chain: chain.name, level: pauseCheck.level, reason: pauseCheck.reason, remaining },
+        `scanner paused (${pauseCheck.level}) · ${pauseCheck.reason} · ${remaining}`
+      );
+      lastPauseLogAt = now;
+    }
+    // If pause level is 'live' and we're in paper mode, continue evaluating
+    if (pauseCheck.level === 'live' && paper) {
+      // Paper trades continue during live-only pause
+    } else {
+      return;
+    }
   }
 
   const priceQuote = await getHealthyEthQuote(chain, priceService, runtimeHealth);

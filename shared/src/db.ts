@@ -481,6 +481,75 @@ export function getAllSystemState(): SystemState[] {
   return getDb().prepare('SELECT * FROM system_state').all() as SystemState[];
 }
 
+// --- Pause State ---
+
+export interface PauseState {
+  level: 'live' | 'all';
+  reason: string;
+  expiresAt: number;
+  pausedBy: string;
+  pausedAt: number;
+}
+
+export function setPauseState(chain: string, state: PauseState): void {
+  setSystemState(`pause_${chain}`, JSON.stringify(state));
+}
+
+export function clearPauseState(chain: string): void {
+  getDb().prepare('DELETE FROM system_state WHERE key = ?').run(`pause_${chain}`);
+}
+
+export function getPauseState(chain: string): PauseState | null {
+  const raw = getSystemState(`pause_${chain}`);
+  if (!raw) return null;
+  try { return JSON.parse(raw) as PauseState; } catch { return null; }
+}
+
+export function getActivePauses(): { chain: string; state: PauseState }[] {
+  const rows = getDb().prepare("SELECT key, value FROM system_state WHERE key LIKE 'pause_%'").all() as { key: string; value: string }[];
+  const results: { chain: string; state: PauseState }[] = [];
+  for (const row of rows) {
+    try {
+      const state = JSON.parse(row.value) as PauseState;
+      results.push({ chain: row.key.replace('pause_', ''), state });
+    } catch { /* skip malformed */ }
+  }
+  return results;
+}
+
+export function autoResumeExpiredPauses(): string[] {
+  const resumed: string[] = [];
+  for (const { chain, state } of getActivePauses()) {
+    if (Date.now() >= state.expiresAt) {
+      clearPauseState(chain);
+      resumed.push(chain);
+    }
+  }
+  return resumed;
+}
+
+export function isChainPaused(chain: string): { paused: boolean; level?: 'live' | 'all'; reason?: string; expiresAt?: number } {
+  // Global kill overrides everything
+  if (getSystemState('kill_switch') === 'true') {
+    return { paused: true, level: 'all', reason: 'Kill switch engaged' };
+  }
+  // Legacy global pause fallback
+  if (getSystemState('system_paused') === 'true') {
+    const chainState = getPauseState(chain);
+    if (!chainState) {
+      return { paused: true, level: 'all', reason: 'System paused (legacy)' };
+    }
+  }
+  const state = getPauseState(chain);
+  if (!state) return { paused: false };
+  // Check if expired
+  if (Date.now() >= state.expiresAt) {
+    clearPauseState(chain);
+    return { paused: false };
+  }
+  return { paused: true, level: state.level, reason: state.reason, expiresAt: state.expiresAt };
+}
+
 // --- Scanner Heartbeats ---
 
 export interface HeartbeatData {

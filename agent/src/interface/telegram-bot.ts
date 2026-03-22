@@ -15,9 +15,13 @@ import {
   getTradesSince,
   getPairById,
   getChainConfig,
-  getActiveChainNames
+  getActiveChainNames,
+  setPauseState,
+  clearPauseState,
+  getPauseState,
+  getActivePauses,
 } from 'neroflash-shared';
-import type { Trade } from 'neroflash-shared';
+import type { Trade, PauseState } from 'neroflash-shared';
 import logger from '../logger';
 import { calculateSystemKPIs } from '../kpi/engine';
 import { parseScannerHealth } from '../monitoring/scanner-health-types';
@@ -98,7 +102,20 @@ export function initTelegramBot(): Telegraf {
     const heartbeats = getHeartbeats();
     const chains = heartbeats.map(h => `${h.chain} ${h.poolsCount}p`).join(' · ');
     const state = isKilled ? '🛑 KILLED' : isPaused ? '🔴 PAUSED' : '🟢 LIVE';
-    ctx.reply(`${state} · ${chains || 'no scanners'}\n${new Date().toISOString().slice(0, 19)}Z`);
+
+    const pauses = getActivePauses();
+    let pauseInfo = '';
+    if (isKilled) {
+      pauseInfo = '\n🛑 KILL SWITCH — manual resume required';
+    } else if (pauses.length > 0) {
+      const pauseLines = pauses.map(p => {
+        const remaining = Math.ceil((p.state.expiresAt - Date.now()) / 60_000);
+        return `  ⏸ ${p.chain}: ${p.state.level} · ${remaining}m left · "${p.state.reason}"`;
+      });
+      pauseInfo = '\n' + pauseLines.join('\n');
+    }
+
+    ctx.reply(`${state} · ${chains || 'no scanners'}\n${new Date().toISOString().slice(0, 19)}Z${pauseInfo}`);
   });
 
   bot.command('kpis', (ctx) => {
@@ -266,40 +283,128 @@ export function initTelegramBot(): Telegraf {
   });
 
   bot.command('pause', (ctx) => {
-    setSystemState('system_paused', 'true');
+    const args = (ctx.message?.text ?? '').split(/\s+/).slice(1);
+    // Parse: /pause <chain|all> [level] [duration] [reason...]
+    // e.g., /pause base 1h investigating spread
+    // e.g., /pause all 30m deploying new routes
+    // e.g., /pause base all 2h full maintenance (chain=base, level=all)
+
+    if (args.length < 1) {
+      return ctx.reply('Usage: /pause <chain|all> [level] [duration] [reason]\nExamples:\n  /pause base 1h investigating spread\n  /pause all 30m deploying\n  /pause base all 2h full maintenance');
+    }
+
+    let chain = args[0].toLowerCase();
+    let level: 'live' | 'all' = 'live';
+    let durationStr = '1h';
+    let argIdx = 1;
+
+    // Check if chain is valid
+    const validChains = ['base', 'arbitrum', 'all'];
+    if (!validChains.includes(chain)) {
+      return ctx.reply(`Unknown chain: ${chain}. Use: ${validChains.join(', ')}`);
+    }
+
+    // Check for optional level
+    if (args[argIdx] === 'all' || args[argIdx] === 'live') {
+      level = args[argIdx] as 'live' | 'all';
+      argIdx++;
+    }
+
+    // Check for duration (matches patterns like 30m, 1h, 2h, 4h)
+    if (args[argIdx] && /^\d+[mh]$/.test(args[argIdx])) {
+      durationStr = args[argIdx];
+      argIdx++;
+    }
+
+    // Rest is reason
+    const reasonParts = args.slice(argIdx);
+    const reason = reasonParts.length > 0 ? reasonParts.join(' ') : 'No reason provided';
+
+    // Parse duration
+    const match = durationStr.match(/^(\d+)([mh])$/);
+    if (!match) {
+      return ctx.reply('Invalid duration. Use format: 30m, 1h, 2h, etc.');
+    }
+    const amount = parseInt(match[1]);
+    const unit = match[2];
+    const durationMs = unit === 'h' ? amount * 3600_000 : amount * 60_000;
+    const maxMs = 4 * 3600_000; // 4 hours max
+    if (durationMs > maxMs) {
+      return ctx.reply('Max pause duration is 4 hours.');
+    }
+
+    const now = Date.now();
+    const expiresAt = now + durationMs;
+    const pauseState: PauseState = {
+      level,
+      reason,
+      expiresAt,
+      pausedBy: 'operator',
+      pausedAt: now
+    };
+
+    const chains = chain === 'all' ? ['base', 'arbitrum'] : [chain];
+    for (const c of chains) {
+      setPauseState(c, pauseState);
+    }
+
     insertAgentDecision({
-      timestamp: Math.floor(Date.now() / 1000),
-      decision: 'MANUAL_PAUSE',
+      timestamp: Math.floor(now / 1000),
+      decision: 'PAUSE',
       pairId: null,
-      chain: 'all',
-      reasoning: 'Paused via Telegram command',
-      oldValue: 'false',
-      newValue: 'true'
+      chain: chain,
+      reasoning: `${level} pause: ${reason} (${durationStr})`,
+      oldValue: 'running',
+      newValue: `paused_${level}`
     });
-    ctx.reply('🔴 System PAUSED. No new trades will be executed.');
+
+    const expiresIn = unit === 'h' ? `${amount}h` : `${amount}m`;
+    const chainsStr = chains.join(', ');
+    ctx.reply(`⏸ PAUSED\n  Chains: ${chainsStr}\n  Level: ${level}\n  Duration: ${expiresIn}\n  Reason: ${reason}\n  Auto-resumes: ${new Date(expiresAt).toISOString().slice(11, 16)} UTC`);
   });
 
   bot.command('resume', (ctx) => {
-    // Basic resume without confirmation (for MVP)
+    const args = (ctx.message?.text ?? '').split(/\s+/).slice(1);
     const isKilled = getSystemState('kill_switch') === 'true';
     if (isKilled) {
       return ctx.reply('🛑 Kill switch is engaged. Use /unkill first.');
     }
-    const isPaused = getSystemState('system_paused') === 'true';
-    if (!isPaused) {
-      return ctx.reply('System is already running.');
+
+    const chain = args[0]?.toLowerCase();
+    const validChains = ['base', 'arbitrum', 'all'];
+
+    if (chain && !validChains.includes(chain)) {
+      return ctx.reply(`Unknown chain: ${chain}. Use: ${validChains.join(', ')} or no argument for all.`);
     }
-    setSystemState('system_paused', 'false');
+
+    const chains = (!chain || chain === 'all') ? ['base', 'arbitrum'] : [chain];
+    const resumed: string[] = [];
+    for (const c of chains) {
+      if (getPauseState(c)) {
+        clearPauseState(c);
+        resumed.push(c);
+      }
+    }
+
+    // Also clear legacy system_paused if set
+    if (getSystemState('system_paused') === 'true') {
+      setSystemState('system_paused', 'false');
+    }
+
     insertAgentDecision({
       timestamp: Math.floor(Date.now() / 1000),
       decision: 'MANUAL_RESUME',
       pairId: null,
-      chain: 'all',
-      reasoning: 'Resumed via Telegram command',
-      oldValue: 'true',
-      newValue: 'false'
+      chain: chain || 'all',
+      reasoning: `Resumed by operator: ${resumed.join(', ') || 'no active pauses found'}`,
+      oldValue: 'paused',
+      newValue: 'running'
     });
-    ctx.reply('🟢 System RESUMED. Scanners will continue execution.');
+
+    if (resumed.length === 0) {
+      return ctx.reply('System is already running (no active pauses).');
+    }
+    ctx.reply(`▶️ RESUMED: ${resumed.join(', ')}`);
   });
 
   bot.command('approve', (ctx) => {
@@ -799,16 +904,19 @@ export function initTelegramBot(): Telegraf {
   });
 
   bot.command('kill', (ctx) => {
-    setSystemState('system_paused', 'true');
     setSystemState('kill_switch', 'true');
+    // Clear any auto-resume pauses — kill is absolute
+    for (const chain of ['base', 'arbitrum']) {
+      clearPauseState(chain);
+    }
     insertAgentDecision({
       timestamp: Math.floor(Date.now() / 1000),
       decision: 'KILL_SWITCH',
       pairId: null,
       chain: 'all',
-      reasoning: 'Kill switch engaged via Telegram',
-      oldValue: 'false',
-      newValue: 'true'
+      reasoning: 'Kill switch engaged by operator — manual resume required',
+      oldValue: 'running',
+      newValue: 'killed'
     });
     insertIncident({
       timestamp: Math.floor(Date.now() / 1000),
@@ -817,10 +925,10 @@ export function initTelegramBot(): Telegraf {
       chain: null,
       summary: 'Kill switch engaged by operator',
       detailsJson: '{}',
-      autoAction: 'system_paused + kill_switch',
+      autoAction: 'kill_switch',
       status: 'open',
     });
-    ctx.reply('🛑 KILL SWITCH ENGAGED\n  All trading stopped\n  Use /unkill then /resume to restart');
+    ctx.reply('🛑 KILL SWITCH ENGAGED\n  All chains stopped\n  Manual resume required\n  Use /unkill then /resume');
   });
 
   bot.command('unkill', (ctx) => {
