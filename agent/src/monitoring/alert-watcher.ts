@@ -11,7 +11,7 @@ import { insertIncident, resolveIncidentsByCategory } from 'neroflash-shared';
 // conditions. Deduplicates: fires once on trigger, clears on recovery.
 // ---------------------------------------------------------------------------
 
-const EXPECTED_CHAINS = ['base', 'arbitrum', 'zksync'] as const;
+const EXPECTED_CHAINS = ['base', 'arbitrum'] as const;
 const TX_BUILD_FAIL_THRESHOLD = 5;
 
 // Deduplication: chain -> set of currently-active condition keys
@@ -22,7 +22,7 @@ const prevTxBuildFailCounts = new Map<string, number>();
 
 type AlertCondition =
   | 'price_unhealthy'
-  | 'stuck_loop'
+  | 'block_stale'
   | 'rpc_degraded'
   | 'db_write_failed'
   | 'tx_build_failures'
@@ -96,13 +96,13 @@ export async function runAlertWatcher(): Promise<void> {
       JSON.stringify(health),
     );
 
-    // 2. Stuck loop (no pool updates for 5+ min)
+    // 2. Block stale (no new blocks from RPC for 5+ min — zombie scanner)
     await checkCondition(
       chain,
-      'stuck_loop',
-      health.stuckLoop === true,
-      `🔴 CRITICAL · Scanner Stuck · ${chain}\n  No pool updates 5+ min · ${health.websocket?.watchedPools ?? 0} pools`,
-      `✅ RECOVERED · Scanner Loop · ${chain}`,
+      'block_stale',
+      health.blockStale === true,
+      `🔴 CRITICAL · Scanner Zombie · ${chain}\n  No blocks from RPC 5+ min · Data pipeline dead`,
+      `✅ RECOVERED · Block Feed · ${chain}`,
       'CRITICAL',
       JSON.stringify(health),
     );

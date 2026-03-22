@@ -13,7 +13,7 @@ import { runAlertWatcher } from './alert-watcher';
 // Constants
 // ---------------------------------------------------------------------------
 
-const EXPECTED_CHAINS = ['base', 'arbitrum', 'zksync'] as const;
+const EXPECTED_CHAINS = ['base', 'arbitrum'] as const;
 const STALE_THRESHOLD_S = 180; // 3 minutes — 3 missed heartbeats
 const DEAD_MAN_THRESHOLD_S = 300; // 5 minutes — all scanners down
 

@@ -114,12 +114,13 @@ export class RuntimeHealthTracker {
     const loopFreshnessMs = monitorHealth.lastPoolUpdateAt
       ? now - monitorHealth.lastPoolUpdateAt
       : undefined;
-    // Only flag stuck if we HAVE received events before but stopped (not on fresh start)
-    const stuckLoop =
-      monitorHealth.watchedPools > 0 &&
-      monitorHealth.lastPoolUpdateAt !== undefined &&
-      loopFreshnessMs !== undefined &&
-      loopFreshnessMs > 300_000;
+    // block_stale: true if we previously received blocks but RPC stopped
+    // delivering them for 5+ min. This detects zombie scanners (process alive
+    // but data pipeline dead) without false-positiving on low-activity pools.
+    const blockStale =
+      monitorHealth.lastBlockAt !== undefined &&
+      wsFreshnessMs !== undefined &&
+      wsFreshnessMs > 300_000;
 
     const summary = {
       chain: chain.name,
@@ -129,7 +130,7 @@ export class RuntimeHealthTracker {
         this.price?.degraded === true ||
         !this.rpc.healthy ||
         !this.dbWrite.healthy ||
-        stuckLoop,
+        blockStale,
       price: this.price ?? null,
       websocket: {
         connected: monitorHealth.connected,
@@ -142,7 +143,7 @@ export class RuntimeHealthTracker {
       },
       rpc: this.rpc,
       dbWrite: this.dbWrite,
-      stuckLoop,
+      blockStale,
       routeStats: {
         detected: this.routeDetected,
         accepted: this.routeAccepted,

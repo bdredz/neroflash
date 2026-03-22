@@ -5,7 +5,7 @@ import logger from '../logger';
 
 const log = logger.child({ component: 'data-auditor' });
 
-const EXPECTED_CHAINS = ['base', 'arbitrum', 'zksync'] as const;
+const EXPECTED_CHAINS = ['base', 'arbitrum'] as const;
 
 type Severity = 'PASS' | 'WARN' | 'FAIL';
 
@@ -277,21 +277,21 @@ function checkKpiFreshness(): AuditCheck {
   return { name: 'KPI freshness', severity: 'PASS', detail: 'All active pairs accumulating reps' };
 }
 
-function checkStuckScanners(): AuditCheck {
+function checkStaleScanners(): AuditCheck {
   const issues: string[] = [];
 
   for (const chain of EXPECTED_CHAINS) {
     const health = parseScannerHealth(chain);
     if (!health) continue;
-    if (health.stuckLoop) {
+    if (health.blockStale) {
       issues.push(chain);
     }
   }
 
   if (issues.length > 0) {
-    return { name: 'Stuck scanners', severity: 'FAIL', detail: `Stuck loop on: ${issues.join(', ')}` };
+    return { name: 'Stale scanners', severity: 'FAIL', detail: `Block feed stale on: ${issues.join(', ')}` };
   }
-  return { name: 'Stuck scanners', severity: 'PASS', detail: 'No stuck loops' };
+  return { name: 'Stale scanners', severity: 'PASS', detail: 'All block feeds live' };
 }
 
 function checkPoolAvailability(): AuditCheck {
@@ -361,7 +361,7 @@ export function runDataAudit(): AuditReport {
     checkDetectionLatency(),
     checkRejectionDistribution(),
     checkKpiFreshness(),
-    checkStuckScanners(),
+    checkStaleScanners(),
     checkPoolAvailability()
   ];
 

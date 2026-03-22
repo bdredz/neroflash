@@ -1,7 +1,7 @@
 # NeroFlash System Status
 
 > Current production state. Read this before any operational task.
-> Last updated: 2026-03-21 18:15 UTC
+> Last updated: 2026-03-21
 
 ---
 
@@ -11,7 +11,7 @@
 |-----------|--------|---------|
 | Base scanner | **Scanning** | 8 pools, WebSocket, paper mode, events flowing |
 | Arbitrum scanner | **Scanning** | 12 pools, WebSocket, paper mode, events flowing |
-| ZKsync scanner | **Scanning** | 23 pools, HTTP polling, paper mode, events flowing |
+| ZKsync scanner | **Offline** | Removed — low-activity chain, noisy alerts, not worth engineering cost pre-revenue |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
 | Telegram control panel | **Overhauled** | 6 new commands, clean format, incident tracking |
 | Dead man's switch | **Active** | 30s heartbeat, 5min threshold, auto-pause on failure |
@@ -43,7 +43,7 @@
 
 | Issue | Impact | Fix |
 |-------|--------|-----|
-| No contract deployed | ALL routes rejected (`tx_build_failed`) | Deploy FlashArbExecutor to Base/Arb/ZKsync. See [CONTRACTS.md](../CONTRACTS.md) |
+| No contract deployed | ALL routes rejected (`tx_build_failed`) | Deploy FlashArbExecutor to Base/Arb. See [CONTRACTS.md](../CONTRACTS.md) |
 
 ### P1 — Degraded
 
@@ -56,7 +56,6 @@
 | Issue | Impact | Fix |
 |-------|--------|-----|
 | Brain quarantines | Routes blocked by fingerprint | Self-heals when contract deployed and routes succeed |
-| ZKsync `feed_degraded` | Periodic log noise | Expected — Chainlink 24h heartbeat, threshold set to 25h |
 
 ## Infrastructure
 
@@ -64,7 +63,7 @@
 |----------|-------|
 | VPS | AWS Lightsail, `3.218.152.64`, us-east-1 |
 | SSH | `ssh -i ~/.ssh/neroflash.pem ubuntu@3.218.152.64` |
-| Process manager | PM2 (4 processes + pm2-logrotate) |
+| Process manager | PM2 (3 processes + pm2-logrotate) |
 | Database | SQLite at `/home/ubuntu/data/neroflash.db` |
 | DB backups | `/home/ubuntu/backups/neroflash-YYYYMMDD.db` (7-day retention) |
 | Logs | `/home/ubuntu/logs/{process}-out.log` (rotated at 10MB) |
@@ -81,7 +80,7 @@
 
 ## What's Actually Working
 
-- All 3 scanners online, receiving pool events, evaluating routes
+- Base + Arbitrum scanners online, receiving pool events, evaluating routes
 - Telegram control panel with professional formatting and 12+ commands
 - Dead man's switch: ops agent heartbeat every 30s, scanner refuses live if stale 5+ min
 - Incidents table: structured issue tracking with auto-resolution on condition clear

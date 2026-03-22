@@ -45,7 +45,9 @@ export interface ScannerHealthSnapshot {
   websocket: WebsocketHealthSnapshot;
   rpc: RpcHealthSnapshot;
   dbWrite: DbWriteHealthSnapshot;
-  stuckLoop: boolean;
+  blockStale: boolean;
+  /** @deprecated Use blockStale instead */
+  stuckLoop?: boolean;
   routeStats?: RouteStats;
 }
 
