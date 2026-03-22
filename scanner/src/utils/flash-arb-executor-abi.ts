@@ -1,4 +1,4 @@
-import { isHex, stringToHex, type Abi, type Hex } from "viem";
+import { isHex, toHex, type Abi, type Hex } from "viem";
 
 // Retained for raw API key handling and as a local ABI fallback for isolated scanner tests.
 export const FLASH_ARB_EXECUTOR_ABI = [
@@ -63,15 +63,19 @@ export const FLASH_ARB_EXECUTOR_ABI = [
 ] as const satisfies Abi;
 
 export function getRawApiKey(): Hex {
-  const rawKey = process.env.API_KEY_RAW;
+  const rawKey = process.env.FLASH_API_KEY || process.env.API_KEY_RAW;
 
   if (!rawKey) {
-    throw new Error("Missing API_KEY_RAW");
+    throw new Error("Missing FLASH_API_KEY or API_KEY_RAW");
   }
 
   if (isHex(rawKey, { strict: true }) && rawKey.length === 66) {
     return rawKey;
   }
 
-  return stringToHex(rawKey, { size: 32 });
+  // Take first 32 bytes of UTF-8 string, right-pad with zeros to bytes32.
+  // Matches contracts/deploy/config.ts getApiKeyBytes32() encoding.
+  const raw = new TextEncoder().encode(rawKey).slice(0, 32);
+  const hex = toHex(raw).slice(2).padEnd(64, "0");
+  return `0x${hex}` as Hex;
 }
