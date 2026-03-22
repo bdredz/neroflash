@@ -48,7 +48,8 @@ export const CHAINS: Record<string, ChainConfig> = {
     avgGasCostUsd: 0.01,
     flashLoanFeeBps: 5,
     supportsSubscriptions: false,
-    priceMaxAgeMs: 90_000_000 // 25 hours — covers 24h Chainlink heartbeat
+    priceMaxAgeMs: 90_000_000, // 25 hours — covers 24h Chainlink heartbeat
+    enabled: false // Chain removed from active scanning/reporting
   }
 };
 

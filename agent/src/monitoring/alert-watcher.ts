@@ -1,7 +1,7 @@
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { parseBrainHealth, parseBrainReview } from './brain-health-types';
 import { parseScannerHealth } from './scanner-health-types';
-import { insertIncident, resolveIncidentsByCategory } from 'neroflash-shared';
+import { insertIncident, resolveIncidentsByCategory, getActiveChainNames } from 'neroflash-shared';
 
 // ---------------------------------------------------------------------------
 // Proactive alert watcher
@@ -11,7 +11,7 @@ import { insertIncident, resolveIncidentsByCategory } from 'neroflash-shared';
 // conditions. Deduplicates: fires once on trigger, clears on recovery.
 // ---------------------------------------------------------------------------
 
-const EXPECTED_CHAINS = ['base', 'arbitrum'] as const;
+const EXPECTED_CHAINS = getActiveChainNames();
 const TX_BUILD_FAIL_THRESHOLD = 5;
 
 // Deduplication: chain -> set of currently-active condition keys

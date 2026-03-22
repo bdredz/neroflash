@@ -2,12 +2,13 @@ import {
   getSystemState,
   setSystemState,
   ChainAllocation,
-  insertAgentDecision
+  insertAgentDecision,
+  getActiveChainNames
 } from 'neroflash-shared';
 import { calculateChainKPIs } from '../kpi/engine';
 
 export function runChainAllocator(): ChainAllocation[] {
-  const chains = ['base', 'arbitrum', 'zksync'];
+  const chains = getActiveChainNames();
   const allocations: ChainAllocation[] = [];
   const scores: { chain: string; score: number }[] = [];
   

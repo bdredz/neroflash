@@ -20,6 +20,8 @@ export interface ChainConfig {
   supportsSubscriptions: boolean;
   /** Per-chain Chainlink staleness threshold (ms). Falls back to global PRICE_MAX_AGE_MS. */
   priceMaxAgeMs?: number;
+  /** Whether this chain is active for scanning, reporting, and decisions. Defaults to true. */
+  enabled?: boolean;
 }
 
 export interface DexConfig {

@@ -5,7 +5,8 @@ import {
   insertAgentDecision,
   getSystemState,
   setSystemState,
-  ChainKPIs
+  ChainKPIs,
+  getActiveChainNames
 } from 'neroflash-shared';
 import { calculatePairKPIs, calculateChainKPIs } from '../kpi/engine';
 
@@ -55,7 +56,7 @@ export function runParameterOptimizer() {
   }
 
   // 2. Chain-wide metrics (gas & profit)
-  const chains = ['base', 'arbitrum', 'zksync'];
+  const chains = getActiveChainNames();
   for (const chain of chains) {
     const chainKpis: ChainKPIs = calculateChainKPIs(chain);
     

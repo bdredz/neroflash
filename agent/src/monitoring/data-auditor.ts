@@ -1,11 +1,11 @@
-import { getDb, getActivePairs, getHeartbeats, getChainConfig } from 'neroflash-shared';
+import { getDb, getActivePairs, getHeartbeats, getChainConfig, getActiveChainNames } from 'neroflash-shared';
 import { parseScannerHealth } from './scanner-health-types';
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import logger from '../logger';
 
 const log = logger.child({ component: 'data-auditor' });
 
-const EXPECTED_CHAINS = ['base', 'arbitrum'] as const;
+const EXPECTED_CHAINS = getActiveChainNames();
 
 type Severity = 'PASS' | 'WARN' | 'FAIL';
 

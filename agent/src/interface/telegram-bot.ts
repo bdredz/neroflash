@@ -14,7 +14,8 @@ import {
   updatePairStatus,
   getTradesSince,
   getPairById,
-  getChainConfig
+  getChainConfig,
+  getActiveChainNames
 } from 'neroflash-shared';
 import type { Trade } from 'neroflash-shared';
 import logger from '../logger';
@@ -367,7 +368,7 @@ export function initTelegramBot(): Telegraf {
     try {
       const heartbeats = getHeartbeats();
       const now = Math.floor(Date.now() / 1000);
-      const chains = ['base', 'arbitrum', 'zksync'];
+      const chains = getActiveChainNames();
 
       let msg = '🏥 *Scanner Health*\n\n';
 
@@ -545,7 +546,7 @@ export function initTelegramBot(): Telegraf {
       const db = getDb();
       const now = Math.floor(Date.now() / 1000);
       const since24h = now - 24 * 3600;
-      const chains = ['base', 'arbitrum', 'zksync'];
+      const chains = getActiveChainNames();
 
       let msg = '📋 *Paper Trading KPIs (24h)*\n\n';
 
@@ -841,7 +842,7 @@ export function initTelegramBot(): Telegraf {
     try {
       const heartbeats = getHeartbeats();
       const now = Math.floor(Date.now() / 1000);
-      const chains = ['base', 'arbitrum', 'zksync'];
+      const chains = getActiveChainNames();
       const openIncidents = getOpenIncidents();
 
       let msg = `🔍 DIAGNOSTIC · ${new Date().toISOString().slice(0, 19)}Z\n━━━━━━━━━━━━━━━━━━━\n`;
@@ -941,7 +942,7 @@ export function sendDailySummary() {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
   const since24h = now - 24 * 3600;
-  const chains = ['base', 'arbitrum', 'zksync'];
+  const chains = getActiveChainNames();
   const dateStr = new Date().toISOString().slice(0, 10);
 
   let msg = `📊 DAILY · ${dateStr}\n━━━━━━━━━━━━━━━━━━━\n`;

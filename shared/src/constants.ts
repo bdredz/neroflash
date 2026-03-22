@@ -45,6 +45,7 @@ export const CHAINS: Record<string, ChainConfig> = {
     flashLoanFeeBps: 5,
     supportsSubscriptions: false,
     priceMaxAgeMs: 90_000_000, // 25 hours — covers 24h Chainlink heartbeat
+    enabled: false, // Chain removed from active scanning/reporting
   },
 };
 
@@ -150,6 +151,13 @@ export function getTokensForChain(chainId: number): TokenConfig[] {
 
 export function getTokenBySymbol(symbol: string, chainId: number): TokenConfig | undefined {
   return TOKENS.find(t => t.symbol === symbol && t.chainId === chainId);
+}
+
+/** Returns names of chains where enabled !== false. Single source of truth for active chain lists. */
+export function getActiveChainNames(): string[] {
+  return Object.values(CHAINS)
+    .filter(c => c.enabled !== false)
+    .map(c => c.name);
 }
 
 // --- Trading Parameters ---

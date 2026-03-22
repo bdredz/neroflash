@@ -5,6 +5,7 @@ import {
   getSystemState,
   setSystemState,
   insertIncident,
+  getActiveChainNames,
 } from 'neroflash-shared';
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { runAlertWatcher } from './alert-watcher';
@@ -13,7 +14,7 @@ import { runAlertWatcher } from './alert-watcher';
 // Constants
 // ---------------------------------------------------------------------------
 
-const EXPECTED_CHAINS = ['base', 'arbitrum'] as const;
+const EXPECTED_CHAINS = getActiveChainNames();
 const STALE_THRESHOLD_S = 180; // 3 minutes — 3 missed heartbeats
 const DEAD_MAN_THRESHOLD_S = 300; // 5 minutes — all scanners down
 

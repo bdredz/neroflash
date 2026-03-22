@@ -2,7 +2,8 @@ import {
   getDb,
   setSystemState,
   insertAgentDecision,
-  Anomaly
+  Anomaly,
+  getActiveChainNames
 } from 'neroflash-shared';
 import logger from '../logger';
 import { calculateSystemKPIs, calculateChainKPIs } from '../kpi/engine';
@@ -41,7 +42,7 @@ export function runAnomalyDetector(): Anomaly[] {
   }
 
   // Chain specific checks
-  const chains = ['base', 'arbitrum', 'zksync'];
+  const chains = getActiveChainNames();
   for (const chain of chains) {
     const chainKpis = calculateChainKPIs(chain);
     
