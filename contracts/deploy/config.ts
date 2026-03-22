@@ -49,15 +49,23 @@ export function getChainConfig(name: string): ChainConfig {
 }
 
 export function getApiKeyHash(): string {
-  const apiKey = process.env.FLASH_API_KEY;
+  const apiKey = process.env.FLASH_API_KEY || process.env.API_KEY_RAW;
 
   if (!apiKey) {
-    throw new Error("Missing FLASH_API_KEY");
+    throw new Error("Missing FLASH_API_KEY or API_KEY_RAW");
   }
+
+  let bytes32: string;
 
   if (ethers.isHexString(apiKey, 32)) {
-    return ethers.solidityPackedKeccak256(["bytes32"], [apiKey]);
+    // Already a 32-byte hex value
+    bytes32 = apiKey;
+  } else {
+    // Convert string to bytes32 (right-padded with zeros) — matches scanner's
+    // viem stringToHex(rawKey, { size: 32 }) encoding
+    bytes32 = ethers.encodeBytes32String(apiKey);
   }
 
-  return ethers.keccak256(ethers.toUtf8Bytes(apiKey));
+  // Hash the bytes32 — matches contract's keccak256(abi.encodePacked(_apiKey))
+  return ethers.solidityPackedKeccak256(["bytes32"], [bytes32]);
 }

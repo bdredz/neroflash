@@ -47,9 +47,7 @@
 
 ### P1 — Degraded
 
-| Issue | Impact | Fix |
-|-------|--------|-----|
-| `pairs.live_reps` NOT NULL | KPI Engine errors every 60s | Add `DEFAULT 0` to column or fix insert paths |
+_No P1 issues._
 
 ### P2 — Expected / Self-Healing
 

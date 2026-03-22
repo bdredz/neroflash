@@ -36,12 +36,12 @@ const config: HardhatUserConfig = {
     },
     base: {
       chainId: 8453,
-      url: getRpcUrl("BASE_RPC_URL"),
+      url: getRpcUrl("ALCHEMY_BASE_HTTP"),
       accounts: getAccounts()
     },
     arbitrum: {
       chainId: 42161,
-      url: getRpcUrl("ARBITRUM_RPC_URL"),
+      url: getRpcUrl("ALCHEMY_ARB_HTTP"),
       accounts: getAccounts()
     },
     zksync: {
