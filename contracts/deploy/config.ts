@@ -62,8 +62,11 @@ export function getApiKeyHash(): string {
     bytes32 = apiKey;
   } else {
     // Convert string to bytes32 (right-padded with zeros) — matches scanner's
-    // viem stringToHex(rawKey, { size: 32 }) encoding
-    bytes32 = ethers.encodeBytes32String(apiKey);
+    // viem stringToHex(rawKey, { size: 32 }) encoding.
+    // encodeBytes32String only supports ≤31 bytes, so we manually encode:
+    // take first 32 bytes of UTF-8 string, hex-encode, right-pad to 64 hex chars.
+    const raw = ethers.toUtf8Bytes(apiKey).slice(0, 32);
+    bytes32 = "0x" + ethers.hexlify(raw).slice(2).padEnd(64, "0");
   }
 
   // Hash the bytes32 — matches contract's keccak256(abi.encodePacked(_apiKey))

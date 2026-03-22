@@ -838,6 +838,107 @@ export function initTelegramBot(): Telegraf {
     ctx.reply('✅ Kill switch disengaged\n  System still paused — use /resume to restart');
   });
 
+  bot.command('golive', async (ctx) => {
+    try {
+      const args = (ctx.message as any)?.text?.split(' ') ?? [];
+      const chain = args[1]?.toLowerCase();
+      const activeChains = getActiveChainNames();
+
+      if (!chain || !activeChains.includes(chain)) {
+        await ctx.reply(`Usage: /golive <chain>\nActive chains: ${activeChains.join(', ')}`);
+        return;
+      }
+
+      // Safety gate: check paper trade count
+      const db = getDb();
+      const stats = db.prepare(`
+        SELECT COUNT(*) as total,
+          COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) as wins
+        FROM trades
+        WHERE chain = ? AND status = 'paper'
+      `).get(chain) as { total: number; wins: number };
+
+      if (stats.total < 50) {
+        await ctx.reply(
+          `⚠️ SAFETY GATE: ${chain} has only ${stats.total}/50 paper trades.\n` +
+          `  Complete at least 50 paper trades before going live.`
+        );
+        return;
+      }
+
+      const winRate = stats.total > 0 ? stats.wins / stats.total : 0;
+      if (winRate < 0.08) {
+        await ctx.reply(
+          `⚠️ SAFETY GATE: ${chain} win rate is ${(winRate * 100).toFixed(1)}% (need ≥8%).\n` +
+          `  Improve paper trade performance before going live.`
+        );
+        return;
+      }
+
+      const processName = `${chain}-scanner`;
+      await execAsync(`pm2 restart ${processName} --update-env -- --chain ${chain}`);
+
+      insertAgentDecision({
+        timestamp: Math.floor(Date.now() / 1000),
+        decision: 'GO_LIVE',
+        pairId: null,
+        chain,
+        reasoning: `Live mode engaged via Telegram. Paper stats: ${stats.total} trades, ${(winRate * 100).toFixed(1)}% win rate.`,
+        oldValue: 'paper',
+        newValue: 'live'
+      });
+
+      log.info({ chain, paperTrades: stats.total, winRate }, 'Scanner switched to LIVE mode via Telegram');
+      await ctx.reply(
+        `🟢 ${chain.toUpperCase()} LIVE MODE ENGAGED\n━━━━━━━━━━━━━━━━━━━\n` +
+        `  Paper trades  ${stats.total}\n` +
+        `  Win rate      ${(winRate * 100).toFixed(1)}%\n` +
+        `  Scanner restarted without --paper flag\n\n` +
+        `  Use /gopaper ${chain} to revert`
+      );
+    } catch (err: unknown) {
+      log.error({ err }, '/golive command failed');
+      await ctx.reply('❌ Go-live failed. Check logs.');
+    }
+  });
+
+  bot.command('gopaper', async (ctx) => {
+    try {
+      const args = (ctx.message as any)?.text?.split(' ') ?? [];
+      const chain = args[1]?.toLowerCase();
+      const activeChains = getActiveChainNames();
+
+      if (!chain || !activeChains.includes(chain)) {
+        await ctx.reply(`Usage: /gopaper <chain>\nActive chains: ${activeChains.join(', ')}`);
+        return;
+      }
+
+      const processName = `${chain}-scanner`;
+      await execAsync(`pm2 restart ${processName} --update-env -- --chain ${chain} --paper`);
+
+      insertAgentDecision({
+        timestamp: Math.floor(Date.now() / 1000),
+        decision: 'GO_PAPER',
+        pairId: null,
+        chain,
+        reasoning: 'Paper mode engaged via Telegram',
+        oldValue: 'live',
+        newValue: 'paper'
+      });
+
+      log.info({ chain }, 'Scanner switched to PAPER mode via Telegram');
+      await ctx.reply(
+        `📝 ${chain.toUpperCase()} PAPER MODE\n━━━━━━━━━━━━━━━━━━━\n` +
+        `  Scanner restarted with --paper flag\n` +
+        `  All trades will be simulated only\n\n` +
+        `  Use /golive ${chain} to go live`
+      );
+    } catch (err: unknown) {
+      log.error({ err }, '/gopaper command failed');
+      await ctx.reply('❌ Go-paper failed. Check logs.');
+    }
+  });
+
   bot.command('diag', async (ctx) => {
     try {
       const heartbeats = getHeartbeats();
