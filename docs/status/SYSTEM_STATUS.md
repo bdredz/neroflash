@@ -1,7 +1,7 @@
 # NeroFlash System Status
 
 > Current production state. Read this before any operational task.
-> Last updated: 2026-03-21
+> Last updated: 2026-03-22
 
 ---
 
@@ -9,16 +9,16 @@
 
 | Component | Status | Details |
 |-----------|--------|---------|
-| Base scanner | **Scanning** | 8 pools, WebSocket, paper mode, events flowing |
+| Base scanner | **Scanning (paper)** | 8 pools, WebSocket, contract deployed, paper trades flowing |
 | Arbitrum scanner | **Scanning** | 12 pools, WebSocket, paper mode, events flowing |
 | ZKsync scanner | **Disabled** | `enabled: false` in ChainConfig — set `enabled: true` to re-activate across all reporting/monitoring |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
-| Telegram control panel | **Overhauled** | 6 new commands, clean format, incident tracking |
+| Telegram control panel | **Overhauled** | 14+ commands, /golive & /gopaper added, incident tracking |
 | Dead man's switch | **Active** | 30s heartbeat, 5min threshold, auto-pause on failure |
 | Incidents table | **Active** | Structured issue tracking, auto-resolve on recovery |
 | Log rotation | **Active** | pm2-logrotate: 10MB max, 5 rotations, compressed |
 | DB backup | **Active** | Daily cron, 7-day retention |
-| Smart contracts | **NOT DEPLOYED** | No chain has a deployed FlashArbExecutor |
+| Smart contracts | **Base DEPLOYED** | `0xD1F1D2882a7022429845019f04441E9E628D989B` — Arbitrum pending |
 
 ## Telegram Commands
 
@@ -36,14 +36,14 @@
 | `/watchdog [N\|off]` | View/set/disable watchdog interval |
 | `/audit` | 13-check data quality audit |
 | `/pairs` | Active pair lifecycle status |
+| `/golive <chain>` | Switch scanner to live trading (requires ≥50 paper trades, ≥8% win rate) |
+| `/gopaper <chain>` | Revert scanner to paper mode |
 
 ## Active Issues (by priority)
 
 ### P0 — Blocker
 
-| Issue | Impact | Fix |
-|-------|--------|-----|
-| No contract deployed | ALL routes rejected (`tx_build_failed`) | Deploy FlashArbExecutor to Base/Arb. See [CONTRACTS.md](../CONTRACTS.md) |
+_No P0 issues. Base contract deployed 2026-03-22._
 
 ### P1 — Degraded
 
@@ -71,6 +71,7 @@ _No P1 issues._
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-22 | `bb0f0e7` | feat: Base contract deployed, /golive & /gopaper commands, enabled flag for chains |
 | 2026-03-21 | `73532ab` | feat: Telegram control panel overhaul — incidents, dead man's switch, 6 new commands, clean format |
 | 2026-03-20 | `4722905` | fix: isDegraded false positive + catch handleLogs errors |
 | 2026-03-19 | `c4ccb69` | fix: polling loop stability + health false positives |
@@ -93,7 +94,8 @@ _No P1 issues._
 
 ## Next Steps
 
-1. **Deploy smart contracts** → unblocks everything (P0)
-2. **Fix `pairs.live_reps`** → stops KPI Engine error spam (P1)
-3. **Set up watchdog cron** → automated health monitoring via Claude Code
-4. **Brain quarantines** → will self-clear after #1
+1. **Collect 50+ paper trades on Base** → validates contract + route execution
+2. **Go live on Base** → `/golive base` from Telegram once paper trades pass safety gates
+3. **Switch brain to `live` mode** → after 50+ real trades, enforce score gates
+4. **Deploy contract to Arbitrum** → second chain go-live
+5. **Brain quarantines** → self-clearing now that Base contract is deployed

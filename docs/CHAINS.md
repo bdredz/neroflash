@@ -1,7 +1,7 @@
 # Chain Configuration Reference
 
 > Per-chain details for all supported L2 networks.
-> Updated: 2026-03-20
+> Updated: 2026-03-22
 
 ---
 
@@ -15,7 +15,7 @@
 | Price feed | Chainlink ETH/USD, ~20 min heartbeat |
 | Price staleness | 1,800,000ms (30 min) |
 | Scanner pools | 8 |
-| Contract address | **NOT DEPLOYED** — `CONTRACT_BASE` env var unset |
+| Contract address | `0xD1F1D2882a7022429845019f04441E9E628D989B` — **DEPLOYED 2026-03-22** |
 
 ### DEXes
 | DEX | Router | Factory | Fee |

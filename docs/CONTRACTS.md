@@ -1,29 +1,23 @@
 # Smart Contract Status
 
 > Deployment state and requirements for the FlashArbExecutor contract.
-> Updated: 2026-03-20
+> Updated: 2026-03-22
 
 ---
 
-## Current State: NOT DEPLOYED
+## Current State
 
-The arbitrage smart contract (`FlashArbExecutor`) has **not been deployed** to any chain. This is the single biggest blocker preventing live trading.
+| Chain | Status | Address | Date |
+|-------|--------|---------|------|
+| **Base** | ✅ **DEPLOYED** | `0xD1F1D2882a7022429845019f04441E9E628D989B` | 2026-03-22 |
+| Arbitrum | ❌ Not deployed | — | — |
 
-### Impact
-
-Without deployed contracts:
-- Every profitable route is rejected with `tx_build_failed: "Missing contractAddress for {chain}"`
-- 25,300+ route rejections logged across Base and Arbitrum (2026-03-18 to 2026-03-20)
-- Brain quarantines accumulate (3,578 total) because every route outcome is a failure
-- Paper trade simulation cannot execute on-chain `eth_call` — only estimates are logged
-
-### What's Working Despite This
-
-The scanners correctly:
-1. Detect real reserve changes via pool Sync events
-2. Calculate profitable arbitrage opportunities (some showing $30-400+ gross profit)
-3. Run brain evaluation (fingerprint, score, confidence)
-4. Attempt tx build — correctly fail when contract address is empty
+### Base Deployment Details
+- **Deployer/Owner:** `0x7Cf82A5420BC5B05AA6eeBDed3b663226cD82208`
+- **TX:** `0x296cba1aa2739e0743485918c3793dd5a84453affd762f297332bc4bc07b6457`
+- **Routers whitelisted:** Aerodrome (`0xcF77...E43`), Uniswap V3 (`0x2626...481`)
+- **Risk params:** 10 ETH max trade, 0.5 ETH daily loss cap, 10s cooldown
+- **Scanner mode:** Paper (collecting data, will go live via `/golive base`)
 
 ## Deployment Requirements
 
