@@ -36,7 +36,7 @@ function getSystemPhase(chain: string): 'paper-collecting' | 'paper-ready' | 'li
   const db = getDb();
 
   const liveRow = db.prepare(
-    "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status != 'paper'"
+    "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status IN ('success', 'reverted', 'failed')"
   ).get(chain) as { count: number };
 
   if (liveRow.count > 0) return 'live';
@@ -379,7 +379,7 @@ function checkPerformanceByPhase(): AuditCheck {
           SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
           SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as fails,
           ROUND(SUM(actual_pnl - gas_cost - flash_fee), 4) as net_pnl
-        FROM trades WHERE chain = ? AND status != 'paper'
+        FROM trades WHERE chain = ? AND status IN ('success', 'reverted', 'failed')
       `).get(chain) as { total: number; wins: number; reverts: number; fails: number; net_pnl: number | null };
 
       if (liveRow.total === 0) {
