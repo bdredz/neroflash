@@ -14,9 +14,6 @@ Read this file first. It tells you where everything is. Each section links to on
 | Document | Purpose | When to read |
 |----------|---------|-------------|
 | [status/SYSTEM_STATUS.md](status/SYSTEM_STATUS.md) | Current production state, what's working, what's broken, priority actions | Before any operational work |
-| [status/2026-03-20-system-audit.md](status/2026-03-20-system-audit.md) | Full evidence-based audit: trade data, brain state, Telegram errors, temperature check | Understanding current system health end-to-end |
-| [status/2026-03-20-log-review-report.md](status/2026-03-20-log-review-report.md) | Detailed log analysis with issue counts and root causes | Debugging production issues |
-| [status/2026-03-20-full-data-report.md](status/2026-03-20-full-data-report.md) | Complete data archive report: all logs + DB exports analyzed | Full system data review |
 | [status/2026-03-21-chatgpt-ops-brain-analysis.md](status/2026-03-21-chatgpt-ops-brain-analysis.md) | Evidence-based analysis of ChatGPT's Ops Brain proposal vs. repo reality | Evaluating observability architecture direction |
 | [status/2026-03-22-postmortem-system-paused.md](status/2026-03-22-postmortem-system-paused.md) | Post-mortem: 58-hour system pause incident, root cause, corrective actions | Understanding what went wrong and preventive measures |
 
@@ -61,24 +58,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [archive/logs/2026-03-20/](archive/logs/2026-03-20/) | Raw verbatim log files (8 files, 115 MB, 258K lines) |
 | [archive/db-exports/2026-03-20/](archive/db-exports/2026-03-20/) | Full DB CSV exports (9 tables, 63K+ rows) |
 | [archive/chatgpt-package/](archive/chatgpt-package/) | ChatGPT-ready data package with CSVs + analysis prompt |
-
----
-
-## Directory Structure
-
-```
-docs/
-  INDEX.md              ← You are here. Start point for all agents.
-  ARCHITECTURE.md       ← Codebase map and module guide
-  CHAINS.md             ← Per-chain configuration reference
-  CONTRACTS.md          ← Smart contract deployment status
-  specs/                ← System design documents (stable, rarely change)
-  status/               ← Current production state (changes frequently)
-  plans/
-    active/             ← Implementation plans being executed now
-    completed/          ← Finished plans (reference only)
-  archive/              ← Historical docs, not relevant to current work
-```
+| [archive/status/](archive/status/) | 2026-03-20 audit reports (system-audit, log-review, full-data-report) |
 
 ---
 

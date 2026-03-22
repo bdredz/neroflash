@@ -72,3 +72,19 @@ export function getApiKeyHash(): string {
   // Hash the bytes32 — matches contract's keccak256(abi.encodePacked(_apiKey))
   return ethers.solidityPackedKeccak256(["bytes32"], [bytes32]);
 }
+
+/** Returns the raw bytes32 API key (pre-hash) for onchain verification via verifyApiKey(). */
+export function getApiKeyBytes32(): string {
+  const apiKey = process.env.FLASH_API_KEY || process.env.API_KEY_RAW;
+
+  if (!apiKey) {
+    throw new Error("Missing FLASH_API_KEY or API_KEY_RAW");
+  }
+
+  if (ethers.isHexString(apiKey, 32)) {
+    return apiKey;
+  }
+
+  const raw = ethers.toUtf8Bytes(apiKey).slice(0, 32);
+  return "0x" + ethers.hexlify(raw).slice(2).padEnd(64, "0");
+}
