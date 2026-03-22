@@ -222,12 +222,13 @@ check_price_feeds() {
       continue
     fi
 
-    local price_val healthy_val
-    price_val=$(json_get   "$health_json" '.price.price'   "d['price']['price']" 2>/dev/null)
+    local price_obj healthy_val
+    # .price is the health object (not a number) — check it exists and is non-null
+    price_obj=$(json_get "$health_json" '.price' "d['price']" 2>/dev/null)
     healthy_val=$(json_get "$health_json" '.price.healthy' "str(d['price']['healthy']).lower()" 2>/dev/null)
 
-    if [[ -z "$price_val" || "$price_val" == "null" ]]; then
-      pipeline_fail "PriceFeed[$chain]: price is null"
+    if [[ -z "$price_obj" || "$price_obj" == "null" ]]; then
+      pipeline_fail "PriceFeed[$chain]: price health object is null"
       all_ok=0
       continue
     fi
