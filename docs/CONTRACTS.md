@@ -10,7 +10,7 @@
 | Chain | Status | Address | Date |
 |-------|--------|---------|------|
 | **Base** | ✅ **DEPLOYED** | `0xD1F1D2882a7022429845019f04441E9E628D989B` | 2026-03-22 |
-| Arbitrum | ❌ Not deployed | — | — |
+| **Arbitrum** | ✅ **DEPLOYED** | `0xD1F1D2882a7022429845019f04441E9E628D989B` | 2026-03-22 |
 
 ### Base Deployment Details
 - **Deployer/Owner:** `0x7Cf82A5420BC5B05AA6eeBDed3b663226cD82208`
@@ -18,6 +18,14 @@
 - **Routers whitelisted:** Aerodrome (`0xcF77...E43`), Uniswap V3 (`0x2626...481`)
 - **Risk params:** 10 ETH max trade, 0.5 ETH daily loss cap, 10s cooldown
 - **Scanner mode:** Paper (collecting data, will go live via `/golive base`)
+
+### Arbitrum Deployment Details
+- **Deployer/Owner:** `0x7Cf82A5420BC5B05AA6eeBDed3b663226cD82208`
+- **TX:** `0x4fd7b0f43200f8a77cb5b8bbaac59753b716a159bfa8c6f4814edf07673ab8a5`
+- **Routers whitelisted:** Uniswap V3 (`0xE592...1564`), Camelot (`0x1F72...9e18`)
+- **Risk params:** 10 ETH max trade, 0.5 ETH daily loss cap, 10s cooldown
+- **Scanner mode:** Paper (collecting data, will go live via `/golive arbitrum`)
+- **Pre-deployment trades archived:** 25,218 paper trades → `paper_archived`
 
 ## Deployment Requirements
 

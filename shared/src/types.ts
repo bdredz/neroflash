@@ -127,7 +127,7 @@ export interface Trade {
   gasCost: number;
   flashFee: number;
   txHash: string;
-  status: 'success' | 'reverted' | 'failed' | 'paper';
+  status: 'success' | 'reverted' | 'failed' | 'paper' | 'paper_archived';
   detectionMs: number;
   executionMs: number;
   blockNumber: number;

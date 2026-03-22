@@ -87,7 +87,7 @@ function createSchema(): void {
       gas_cost REAL NOT NULL,
       flash_fee REAL NOT NULL,
       tx_hash TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('success','reverted','failed','paper')),
+      status TEXT NOT NULL CHECK(status IN ('success','reverted','failed','paper','paper_archived')),
       detection_ms REAL NOT NULL,
       execution_ms REAL NOT NULL,
       block_number INTEGER NOT NULL

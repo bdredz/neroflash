@@ -18,7 +18,7 @@
 | Incidents table | **Active** | Structured issue tracking, auto-resolve on recovery |
 | Log rotation | **Active** | pm2-logrotate: 10MB max, 5 rotations, compressed |
 | DB backup | **Active** | Daily cron, 7-day retention |
-| Smart contracts | **Base DEPLOYED** | `0xD1F1D2882a7022429845019f04441E9E628D989B` — Arbitrum pending |
+| Smart contracts | **Base + Arbitrum DEPLOYED** | Both at `0xD1F1D2882a7022429845019f04441E9E628D989B` |
 
 ## Telegram Commands
 
@@ -72,6 +72,7 @@ _No P1 issues._
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-22 | — | feat: Arbitrum contract deployed, pre-deployment trades archived (48,718 → paper_archived) |
 | 2026-03-22 | `e09ac8b` | feat: Elite pause/kill system, deploy verification script, post-mortem |
 | 2026-03-22 | `bb0f0e7` | feat: Base contract deployed, /golive & /gopaper commands, enabled flag for chains |
 | 2026-03-21 | `73532ab` | feat: Telegram control panel overhaul — incidents, dead man's switch, 6 new commands, clean format |
@@ -96,8 +97,8 @@ _No P1 issues._
 
 ## Next Steps
 
-1. **Collect 50+ paper trades on Base** → validates contract + route execution
+1. **Collect 50+ paper trades on Base + Arbitrum** → validates contract + route execution post-deployment
 2. **Go live on Base** → `/golive base` from Telegram once paper trades pass safety gates
-3. **Switch brain to `live` mode** → after 50+ real trades, enforce score gates
-4. **Deploy contract to Arbitrum** → second chain go-live
-5. **Brain quarantines** → self-clearing now that Base contract is deployed
+3. **Go live on Arbitrum** → `/golive arbitrum` once paper trades pass safety gates
+4. **Switch brain to `live` mode** → after 50+ real trades, enforce score gates
+5. **Brain quarantines** → self-clearing now that contracts are deployed on both chains
