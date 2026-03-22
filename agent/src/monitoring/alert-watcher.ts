@@ -13,6 +13,8 @@ import { insertIncident, resolveIncidentsByCategory, getActiveChainNames } from 
 
 const EXPECTED_CHAINS = getActiveChainNames();
 const TX_BUILD_FAIL_THRESHOLD = 5;
+const STARTUP_GRACE_MS = 90_000; // suppress transient alerts for 90s after boot
+const startupTime = Date.now();
 
 // Deduplication: chain -> set of currently-active condition keys
 const activeAlerts = new Map<string, Set<string>>();
@@ -80,7 +82,14 @@ async function checkCondition(
 // Main loop — called from health-monitor every 60s
 // ---------------------------------------------------------------------------
 
+function isInStartupGrace(): boolean {
+  return Date.now() - startupTime < STARTUP_GRACE_MS;
+}
+
 export async function runAlertWatcher(): Promise<void> {
+  // Suppress transient alerts during startup (processes settling, state loading)
+  if (isInStartupGrace()) return;
+
   for (const chain of EXPECTED_CHAINS) {
     const health = parseScannerHealth(chain);
     if (!health) continue;
@@ -146,24 +155,25 @@ export async function runAlertWatcher(): Promise<void> {
       JSON.stringify(health),
     );
 
-    // 6. Brain degraded
+    // 6. Brain degraded — suppressed in shadow/paper mode (expected behavior)
     const brainHealth = parseBrainHealth(chain);
+    const brainIsLive = brainHealth?.mode === 'live';
     await checkCondition(
       chain,
       'brain_degraded',
-      brainHealth?.degraded === true,
+      brainIsLive && brainHealth?.degraded === true,
       `⚠️ WARNING · Brain Degraded · ${chain}\n  Regime: ${brainHealth?.regime ?? '?'} · ${brainHealth?.activeQuarantines ?? 0} quarantines`,
       `✅ RECOVERED · Brain · ${chain}`,
       'WARNING',
       JSON.stringify(brainHealth),
     );
 
-    // 7. Brain quarantine — alert only, no recovery message (would be noise)
+    // 7. Brain quarantine — suppressed in shadow/paper mode (expected behavior)
     const brainReview = parseBrainReview(chain);
     await checkCondition(
       chain,
       'brain_quarantine',
-      (brainReview?.newlyQuarantined.length ?? 0) > 0,
+      brainIsLive && (brainReview?.newlyQuarantined.length ?? 0) > 0,
       `⚠️ WARNING · New Quarantines · ${chain}\n  ${brainReview?.newlyQuarantined?.length ?? 0} fingerprints quarantined`,
       null,
       'WARNING',

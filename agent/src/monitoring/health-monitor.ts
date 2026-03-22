@@ -26,9 +26,6 @@ const DEAD_MAN_THRESHOLD_S = 300; // 5 minutes — all scanners down
 
 const alertedStaleChains = new Set<string>();
 let deadManAlerted = false;
-const alertedBrainDegradedChains = new Set<string>();
-const alertedBrainMissingChains = new Set<string>();
-const lastBrainReviewSeen = new Map<string, number>();
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -51,38 +48,6 @@ function now(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-interface BrainHealthState {
-  chain: string;
-  mode: 'shadow' | 'paper' | 'live';
-  policyVersion: string;
-  lastReviewAt: number;
-  regime: string;
-  degraded: boolean;
-  activeQuarantines: number;
-  routeDecisions24h: number;
-  reviewIntervalMs: number;
-  lastError?: string;
-}
-
-interface BrainReviewState {
-  chain: string;
-  reviewedAt: number;
-  regime: string;
-  activeQuarantines: number;
-  newlyQuarantined: string[];
-  recoveredFingerprints: string[];
-  degradedRouteFamilies: string[];
-  hotFingerprints: string[];
-}
-
-function parseBrainState<T>(value?: string): T | undefined {
-  if (!value) return undefined;
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return undefined;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // 1. Scanner health check
@@ -172,61 +137,6 @@ export async function checkPM2DeadMan(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 2b. Probability brain health
-// ---------------------------------------------------------------------------
-
-export async function checkProbabilityBrainHealth(): Promise<void> {
-  for (const chain of EXPECTED_CHAINS) {
-    const state = parseBrainState<BrainHealthState>(getSystemState(`brain_health_${chain}`));
-    if (!state) {
-      if (!alertedBrainMissingChains.has(chain)) {
-        alertedBrainMissingChains.add(chain);
-        await sendTelegramMessage(
-          `⚠️ WARNING · Brain Missing · ${chain}\n  No brain state in DB`
-        );
-      }
-      continue;
-    }
-
-    alertedBrainMissingChains.delete(chain);
-    const wasAlerted = alertedBrainDegradedChains.has(chain);
-    if (state.degraded && !wasAlerted) {
-      alertedBrainDegradedChains.add(chain);
-      await sendTelegramMessage(
-        `⚠️ WARNING · Brain Degraded · ${chain}\n  ${state.regime} · ${state.activeQuarantines} quarantines · ${state.routeDecisions24h} decisions/24h`
-      );
-    } else if (!state.degraded && wasAlerted) {
-      alertedBrainDegradedChains.delete(chain);
-      await sendTelegramMessage(
-        `✅ RECOVERED · Brain · ${chain}\n  ${state.regime} · ${state.activeQuarantines} quarantines`
-      );
-    }
-  }
-}
-
-export async function checkProbabilityBrainQuarantines(): Promise<void> {
-  for (const chain of EXPECTED_CHAINS) {
-    const review = parseBrainState<BrainReviewState>(getSystemState(`brain_review_${chain}`));
-    if (!review) continue;
-    const lastSeen = lastBrainReviewSeen.get(chain) || 0;
-    if (review.reviewedAt <= lastSeen) continue;
-    lastBrainReviewSeen.set(chain, review.reviewedAt);
-
-    if (review.newlyQuarantined.length > 0) {
-      await sendTelegramMessage(
-        `⚠️ WARNING · Quarantine Spike · ${chain}\n  ${review.newlyQuarantined.length} new · ${review.activeQuarantines} total`
-      );
-    }
-
-    if (review.recoveredFingerprints.length > 0) {
-      await sendTelegramMessage(
-        `✅ Quarantine Cleared · ${chain}\n  ${review.recoveredFingerprints.length} recovered`
-      );
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
 // 3. Graduation alerts
 // ---------------------------------------------------------------------------
 
@@ -304,8 +214,6 @@ export async function runHealthMonitor(): Promise<void> {
   await Promise.allSettled([
     checkScannerHealth(),
     checkPM2DeadMan(),
-    checkProbabilityBrainHealth(),
-    checkProbabilityBrainQuarantines(),
     checkGraduationProgress(),
     runAlertWatcher(),
     checkAutoResumePauses(),
