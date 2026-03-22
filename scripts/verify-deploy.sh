@@ -169,7 +169,7 @@ check_system_not_paused() {
   pipeline_pass
 }
 
-# --- 1.3 Events flowing (lastPoolUpdateAt advancing) ---
+# --- 1.3 Events flowing (lastPoolUpdateAt fresh) ---
 check_events_flowing() {
   local all_ok=1
 
@@ -200,17 +200,9 @@ check_events_flowing() {
       continue
     fi
 
-    # Second sample after 10s to confirm it's advancing
-    sleep 10
-    local health_json2
-    health_json2=$(sql "SELECT value FROM system_state WHERE key='scanner_health_${chain}' LIMIT 1;")
-    local ts2
-    ts2=$(json_get "$health_json2" '.websocket.lastPoolUpdateAt' "d['websocket']['lastPoolUpdateAt']")
-
-    if [[ "$ts2" == "$ts1" ]]; then
-      pipeline_fail "Events[$chain]: lastPoolUpdateAt not advancing (stuck at $ts1)"
-      all_ok=0
-    fi
+    # Freshness check is sufficient — the health snapshot only writes to DB
+    # every 60s, so a 10s advance check would always see the same cached value.
+    # If lastPoolUpdateAt is fresh (<120s), events are flowing.
   done
 
   [[ $all_ok -eq 1 ]] && pipeline_pass
@@ -441,16 +433,16 @@ print(p['monit']['memory'] if p else 0)" 2>/dev/null)
 
 check_dead_mans_switch() {
   local ts
-  ts=$(sql "SELECT value FROM system_state WHERE key='ops_heartbeat' LIMIT 1;")
+  ts=$(sql "SELECT value FROM system_state WHERE key='ops_agent_heartbeat' LIMIT 1;")
 
   if [[ -z "$ts" ]]; then
-    safety_warn "Dead man's switch: ops_heartbeat missing from system_state"
+    safety_warn "Dead man's switch: ops_agent_heartbeat missing from system_state"
     return
   fi
 
   local age=$(( NOW - ts ))
   if (( age > OPS_HEARTBEAT_MAX_AGE_S )); then
-    safety_warn "Dead man's switch: ops_heartbeat ${age}s old (threshold: ${OPS_HEARTBEAT_MAX_AGE_S}s)"
+    safety_warn "Dead man's switch: ops_agent_heartbeat ${age}s old (threshold: ${OPS_HEARTBEAT_MAX_AGE_S}s)"
     return
   fi
 
@@ -522,7 +514,7 @@ check_no_critical_incidents() {
 
 check_pm2_processes
 check_system_not_paused
-check_events_flowing      # includes 10s sleep for advance check
+check_events_flowing
 check_price_feeds
 check_routes_evaluating
 check_pairs_seeded
