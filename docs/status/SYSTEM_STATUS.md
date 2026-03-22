@@ -11,7 +11,7 @@
 |-----------|--------|---------|
 | Base scanner | **Scanning** | 8 pools, WebSocket, paper mode, events flowing |
 | Arbitrum scanner | **Scanning** | 12 pools, WebSocket, paper mode, events flowing |
-| ZKsync scanner | **Offline** | Removed — low-activity chain, noisy alerts, not worth engineering cost pre-revenue |
+| ZKsync scanner | **Disabled** | `enabled: false` in ChainConfig — set `enabled: true` to re-activate across all reporting/monitoring |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
 | Telegram control panel | **Overhauled** | 6 new commands, clean format, incident tracking |
 | Dead man's switch | **Active** | 30s heartbeat, 5min threshold, auto-pause on failure |
