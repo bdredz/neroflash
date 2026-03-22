@@ -7,12 +7,13 @@ const log = logger.child({ component: 'data-auditor' });
 
 const EXPECTED_CHAINS = getActiveChainNames();
 
-type Severity = 'PASS' | 'WARN' | 'FAIL';
+type Severity = 'PASS' | 'WARN' | 'FAIL' | 'INFO';
 
 interface AuditCheck {
   name: string;
   severity: Severity;
   detail: string;
+  section: 'pipeline' | 'progress' | 'infrastructure';
 }
 
 export interface AuditReport {
@@ -21,6 +22,39 @@ export interface AuditReport {
   passCount: number;
   warnCount: number;
   failCount: number;
+  infoCount: number;
+  phase: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase detection
+// ---------------------------------------------------------------------------
+
+const PAPER_GRADUATION_THRESHOLD = 50;
+
+function getSystemPhase(chain: string): 'paper-collecting' | 'paper-ready' | 'live' {
+  const db = getDb();
+
+  const liveRow = db.prepare(
+    "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status != 'paper'"
+  ).get(chain) as { count: number };
+
+  if (liveRow.count > 0) return 'live';
+
+  const paperRow = db.prepare(
+    "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status = 'paper'"
+  ).get(chain) as { count: number };
+
+  if (paperRow.count >= PAPER_GRADUATION_THRESHOLD) return 'paper-ready';
+  return 'paper-collecting';
+}
+
+function getOverallPhase(): string {
+  const phases = EXPECTED_CHAINS.map(c => getSystemPhase(c));
+  if (phases.every(p => p === 'live')) return 'live';
+  if (phases.some(p => p === 'live')) return 'mixed';
+  if (phases.some(p => p === 'paper-ready')) return 'paper-ready';
+  return 'paper-collecting';
 }
 
 // ---------------------------------------------------------------------------
@@ -38,37 +72,32 @@ function checkPairLinkage(): AuditCheck {
   `).get(since) as { count: number };
 
   if (row.count > 0) {
-    return { name: 'Pair linkage', severity: 'FAIL', detail: `${row.count} orphaned trades (pair_id=0) in 24h` };
+    return { name: 'Pair linkage', severity: 'FAIL', detail: `${row.count} orphaned trades (pair_id=0) in 24h`, section: 'infrastructure' };
   }
-  return { name: 'Pair linkage', severity: 'PASS', detail: '0 orphaned trades' };
+  return { name: 'Pair linkage', severity: 'PASS', detail: '0 orphaned trades', section: 'infrastructure' };
 }
 
-function checkTradeRecording(): AuditCheck {
-  const db = getDb();
-  const now = Math.floor(Date.now() / 1000);
-  const since = now - 24 * 3600;
-  const issues: string[] = [];
+function checkPipelineThroughput(): AuditCheck {
   const details: string[] = [];
+  const issues: string[] = [];
 
   for (const chain of EXPECTED_CHAINS) {
-    const pairs = getActivePairs(chain);
-    if (pairs.length === 0) continue; // no pairs = no expectation of trades
-
-    const row = db.prepare(`
-      SELECT COUNT(*) as count FROM trades
-      WHERE chain = ? AND timestamp >= ?
-    `).get(chain, since) as { count: number };
-
-    if (row.count === 0) {
-      issues.push(chain);
+    const health = parseScannerHealth(chain);
+    if (!health) {
+      issues.push(`${chain}: no health data`);
+      continue;
     }
-    details.push(`${chain}: ${row.count}`);
+
+    const detected = health.routeStats?.detected ?? 0;
+    const accepted = health.routeStats?.accepted ?? 0;
+
+    details.push(`${chain}: ${detected} scanned, ${accepted} accepted`);
   }
 
   if (issues.length > 0) {
-    return { name: 'Trade recording', severity: 'FAIL', detail: `No trades on: ${issues.join(', ')}. ${details.join(', ')}` };
+    return { name: 'Route throughput', severity: 'WARN', detail: [...issues, ...details].join(' · '), section: 'pipeline' };
   }
-  return { name: 'Trade recording', severity: 'PASS', detail: details.join(', ') };
+  return { name: 'Route throughput', severity: 'PASS', detail: details.join(' · '), section: 'pipeline' };
 }
 
 function checkSimulationCoverage(): AuditCheck {
@@ -82,9 +111,9 @@ function checkSimulationCoverage(): AuditCheck {
   `).get(since) as { count: number };
 
   if (row.count > 0) {
-    return { name: 'Simulation coverage', severity: 'WARN', detail: `${row.count} unvalidated paper trades (no eth_call sim)` };
+    return { name: 'Simulation coverage', severity: 'WARN', detail: `${row.count} unvalidated paper trades (no eth_call sim)`, section: 'pipeline' };
   }
-  return { name: 'Simulation coverage', severity: 'PASS', detail: 'All paper trades simulation-validated' };
+  return { name: 'Simulation coverage', severity: 'PASS', detail: 'All validated', section: 'pipeline' };
 }
 
 function checkScannerUptime(): AuditCheck {
@@ -108,9 +137,9 @@ function checkScannerUptime(): AuditCheck {
   }
 
   if (issues.length > 0) {
-    return { name: 'Scanner uptime', severity: 'FAIL', detail: issues.join(', ') };
+    return { name: 'Scanner uptime', severity: 'FAIL', detail: issues.join(', '), section: 'infrastructure' };
   }
-  return { name: 'Scanner uptime', severity: 'PASS', detail: details.join(', ') };
+  return { name: 'Scanner uptime', severity: 'PASS', detail: details.join(' · '), section: 'infrastructure' };
 }
 
 function checkPriceFeedHealth(): AuditCheck {
@@ -128,14 +157,15 @@ function checkPriceFeedHealth(): AuditCheck {
     } else if (!health.price.healthy) {
       issues.push(`${chain}: unhealthy (${health.price.source})`);
     } else {
-      details.push(`${chain}: ${health.price.source} OK`);
+      const freshness = health.websocket?.freshnessMs != null ? ` ${health.websocket.freshnessMs}ms` : '';
+      details.push(`${chain}: ${health.price.source} OK${freshness}`);
     }
   }
 
   if (issues.length > 0) {
-    return { name: 'Price feeds', severity: 'FAIL', detail: issues.join(', ') };
+    return { name: 'Price feeds', severity: 'FAIL', detail: issues.join(', '), section: 'pipeline' };
   }
-  return { name: 'Price feeds', severity: 'PASS', detail: details.join(', ') };
+  return { name: 'Price feeds', severity: 'PASS', detail: details.join(' · '), section: 'pipeline' };
 }
 
 function checkWebSocketHealth(): AuditCheck {
@@ -163,9 +193,9 @@ function checkWebSocketHealth(): AuditCheck {
   }
 
   if (issues.length > 0) {
-    return { name: 'WebSocket health', severity: 'FAIL', detail: issues.join(', ') };
+    return { name: 'WebSocket health', severity: 'FAIL', detail: issues.join(', '), section: 'infrastructure' };
   }
-  return { name: 'WebSocket health', severity: 'PASS', detail: details.join(', ') };
+  return { name: 'WebSocket health', severity: 'PASS', detail: details.join(' · '), section: 'infrastructure' };
 }
 
 function checkDbWriteHealth(): AuditCheck {
@@ -180,9 +210,9 @@ function checkDbWriteHealth(): AuditCheck {
   }
 
   if (issues.length > 0) {
-    return { name: 'DB writes', severity: 'FAIL', detail: issues.join(', ') };
+    return { name: 'DB writes', severity: 'FAIL', detail: issues.join(', '), section: 'infrastructure' };
   }
-  return { name: 'DB writes', severity: 'PASS', detail: 'All chains healthy' };
+  return { name: 'DB writes', severity: 'PASS', detail: 'All chains healthy', section: 'infrastructure' };
 }
 
 function checkRpcHealth(): AuditCheck {
@@ -201,32 +231,46 @@ function checkRpcHealth(): AuditCheck {
   }
 
   if (issues.length > 0) {
-    return { name: 'RPC health', severity: 'WARN', detail: issues.join(', ') };
+    return { name: 'RPC health', severity: 'WARN', detail: issues.join(', '), section: 'infrastructure' };
   }
-  return { name: 'RPC health', severity: 'PASS', detail: details.join(', ') };
+  return { name: 'RPC health', severity: 'PASS', detail: details.join(' · '), section: 'infrastructure' };
 }
 
-function checkDetectionLatency(): AuditCheck {
-  const db = getDb();
-  const now = Math.floor(Date.now() / 1000);
-  const since = now - 24 * 3600;
+function checkPipelineLatency(): AuditCheck {
+  const details: string[] = [];
+  const warns: string[] = [];
+  const fails: string[] = [];
 
-  const row = db.prepare(`
-    SELECT AVG(detection_ms) as avg, MAX(detection_ms) as max, COUNT(*) as count
-    FROM trades WHERE timestamp >= ?
-  `).get(since) as { avg: number | null; max: number | null; count: number };
+  for (const chain of EXPECTED_CHAINS) {
+    const health = parseScannerHealth(chain);
+    if (!health) {
+      warns.push(`${chain}: no health data`);
+      continue;
+    }
 
-  if (row.count === 0) {
-    return { name: 'Detection latency', severity: 'WARN', detail: 'No trades to measure' };
+    const freshnessMs = health.websocket?.freshnessMs;
+    if (freshnessMs == null) {
+      // HTTP-polling chains may not report freshnessMs — skip gracefully
+      details.push(`${chain}: N/A (HTTP poll)`);
+      continue;
+    }
+
+    if (freshnessMs > 2000) {
+      fails.push(`${chain}: ${freshnessMs}ms (>2000ms)`);
+    } else if (freshnessMs > 500) {
+      warns.push(`${chain}: ${freshnessMs}ms (>500ms)`);
+    } else {
+      details.push(`${chain}: ${freshnessMs}ms`);
+    }
   }
 
-  const avg = row.avg || 0;
-  const max = row.max || 0;
-
-  if (avg > 500) {
-    return { name: 'Detection latency', severity: 'WARN', detail: `Avg: ${avg.toFixed(0)}ms (>500ms), Max: ${max.toFixed(0)}ms` };
+  if (fails.length > 0) {
+    return { name: 'Pipeline latency', severity: 'FAIL', detail: [...fails, ...warns, ...details].join(' · '), section: 'pipeline' };
   }
-  return { name: 'Detection latency', severity: 'PASS', detail: `Avg: ${avg.toFixed(0)}ms, Max: ${max.toFixed(0)}ms` };
+  if (warns.length > 0) {
+    return { name: 'Pipeline latency', severity: 'WARN', detail: [...warns, ...details].join(' · '), section: 'pipeline' };
+  }
+  return { name: 'Pipeline latency', severity: 'PASS', detail: details.join(' · '), section: 'pipeline' };
 }
 
 function checkRejectionDistribution(): AuditCheck {
@@ -242,7 +286,7 @@ function checkRejectionDistribution(): AuditCheck {
 
   const total = Object.values(allReasons).reduce((s, c) => s + c, 0);
   if (total === 0) {
-    return { name: 'Rejection distribution', severity: 'PASS', detail: 'No rejections in window' };
+    return { name: 'Rejection distribution', severity: 'PASS', detail: 'No rejections in window', section: 'pipeline' };
   }
 
   const sorted = Object.entries(allReasons).sort(([, a], [, b]) => b - a);
@@ -250,31 +294,79 @@ function checkRejectionDistribution(): AuditCheck {
   const topPct = (topReason[1] / total) * 100;
 
   if (topPct > 90) {
-    return { name: 'Rejection distribution', severity: 'WARN', detail: `${topReason[0]} is ${topPct.toFixed(0)}% of all rejections (systematic issue)` };
+    return { name: 'Rejection distribution', severity: 'WARN', detail: `${topReason[0]} is ${topPct.toFixed(0)}% of all rejections (systematic issue)`, section: 'pipeline' };
   }
 
   const summary = sorted.slice(0, 3).map(([r, c]) => `${r}: ${c}`).join(', ');
-  return { name: 'Rejection distribution', severity: 'PASS', detail: summary };
+  return { name: 'Rejection distribution', severity: 'PASS', detail: summary, section: 'pipeline' };
 }
 
-function checkKpiFreshness(): AuditCheck {
+function checkDataAccumulation(): AuditCheck {
   const db = getDb();
+  const details: string[] = [];
   const issues: string[] = [];
 
-  const stuck = db.prepare(`
-    SELECT id, chain FROM pairs
-    WHERE status IN ('paper', 'live', 'optimized') AND total_reps = 0
-  `).all() as { id: number; chain: string }[];
+  for (const chain of EXPECTED_CHAINS) {
+    const phase = getSystemPhase(chain);
+    const pairs = getActivePairs(chain);
+    if (pairs.length === 0) continue;
 
-  if (stuck.length > 0) {
-    const byChain: Record<string, number> = {};
-    for (const p of stuck) {
-      byChain[p.chain] = (byChain[p.chain] || 0) + 1;
+    if (phase === 'live') {
+      // In live phase, check that active pairs are actually accumulating reps
+      const stuck = db.prepare(`
+        SELECT COUNT(*) as count FROM pairs
+        WHERE chain = ? AND status IN ('paper', 'live', 'optimized') AND total_reps = 0
+      `).get(chain) as { count: number };
+
+      if (stuck.count > 0) {
+        issues.push(`${chain}: ${stuck.count} pairs with 0 reps`);
+      } else {
+        details.push(`${chain}: pairs accumulating`);
+      }
+    } else {
+      // paper-collecting or paper-ready: reps = 0 is expected — just report accumulation state
+      const health = parseScannerHealth(chain);
+      const detected = health?.routeStats?.detected ?? 0;
+      details.push(`${chain}: ${detected} routes evaluated`);
     }
-    const detail = Object.entries(byChain).map(([c, n]) => `${c}: ${n}`).join(', ');
-    return { name: 'KPI freshness', severity: 'FAIL', detail: `${stuck.length} active pairs with 0 reps (${detail})` };
   }
-  return { name: 'KPI freshness', severity: 'PASS', detail: 'All active pairs accumulating reps' };
+
+  if (issues.length > 0) {
+    return { name: 'Data accumulation', severity: 'WARN', detail: issues.join(' · '), section: 'progress' };
+  }
+  return { name: 'Data accumulation', severity: 'PASS', detail: details.join(' · ') || 'Pairs building history', section: 'progress' };
+}
+
+function checkGraduationProgress(): AuditCheck {
+  const db = getDb();
+  const details: string[] = [];
+  let anyCollecting = false;
+
+  for (const chain of EXPECTED_CHAINS) {
+    const phase = getSystemPhase(chain);
+
+    if (phase === 'live') {
+      details.push(`${chain}: LIVE ✓`);
+      continue;
+    }
+
+    anyCollecting = true;
+    const paperRow = db.prepare(
+      "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status = 'paper'"
+    ).get(chain) as { count: number };
+
+    const count = paperRow.count;
+    const pct = Math.floor((count / PAPER_GRADUATION_THRESHOLD) * 100);
+    details.push(`${chain}: ${count}/${PAPER_GRADUATION_THRESHOLD} (${pct}%)`);
+  }
+
+  const severity: Severity = anyCollecting ? 'INFO' : 'PASS';
+  return {
+    name: 'Graduation progress',
+    severity,
+    detail: details.join(' · '),
+    section: 'progress'
+  };
 }
 
 function checkStaleScanners(): AuditCheck {
@@ -289,9 +381,9 @@ function checkStaleScanners(): AuditCheck {
   }
 
   if (issues.length > 0) {
-    return { name: 'Stale scanners', severity: 'FAIL', detail: `Block feed stale on: ${issues.join(', ')}` };
+    return { name: 'Stale scanners', severity: 'FAIL', detail: `Block feed stale on: ${issues.join(', ')}`, section: 'infrastructure' };
   }
-  return { name: 'Stale scanners', severity: 'PASS', detail: 'All block feeds live' };
+  return { name: 'Stale scanners', severity: 'PASS', detail: 'All block feeds live', section: 'infrastructure' };
 }
 
 function checkPoolAvailability(): AuditCheck {
@@ -317,7 +409,6 @@ function checkPoolAvailability(): AuditCheck {
       const hb = heartbeats.find(h => h.chain === chain);
       const poolsCount = hb?.poolsCount ?? 0;
       if (poolsCount === 0 && pairs.length > 0) {
-        // Scanner may have just started — WARN instead of FAIL
         warnings.push(`${chain}: 0 pools polled (${pairs.length} pairs configured, HTTP mode — may be starting)`);
       } else if (poolsCount > 0) {
         details.push(`${chain}: ${poolsCount} pools polled (${pairs.length} pairs)`);
@@ -331,17 +422,17 @@ function checkPoolAvailability(): AuditCheck {
     } else if (pools === 0 && pairs.length === 0) {
       issues.push(`${chain}: no pairs seeded, 0 pools`);
     } else {
-      details.push(`${chain}: ${pools} pools (${pairs.length} pairs)`);
+      details.push(`${chain}: ${pools} pools`);
     }
   }
 
   if (issues.length > 0) {
-    return { name: 'Pool availability', severity: 'FAIL', detail: [...issues, ...warnings].join(', ') };
+    return { name: 'Pool availability', severity: 'FAIL', detail: [...issues, ...warnings].join(', '), section: 'infrastructure' };
   }
   if (warnings.length > 0) {
-    return { name: 'Pool availability', severity: 'WARN', detail: [...warnings, ...details].join(', ') };
+    return { name: 'Pool availability', severity: 'WARN', detail: [...warnings, ...details].join(', '), section: 'infrastructure' };
   }
-  return { name: 'Pool availability', severity: 'PASS', detail: details.join(', ') };
+  return { name: 'Pool availability', severity: 'PASS', detail: details.join(' · '), section: 'infrastructure' };
 }
 
 // ---------------------------------------------------------------------------
@@ -350,19 +441,23 @@ function checkPoolAvailability(): AuditCheck {
 
 export function runDataAudit(): AuditReport {
   const checks: AuditCheck[] = [
-    checkPairLinkage(),
-    checkTradeRecording(),
-    checkSimulationCoverage(),
-    checkScannerUptime(),
+    // Pipeline
+    checkPipelineLatency(),
+    checkPipelineThroughput(),
     checkPriceFeedHealth(),
+    checkRejectionDistribution(),
+    checkSimulationCoverage(),
+    // Progress
+    checkGraduationProgress(),
+    checkDataAccumulation(),
+    // Infrastructure
+    checkScannerUptime(),
     checkWebSocketHealth(),
     checkDbWriteHealth(),
     checkRpcHealth(),
-    checkDetectionLatency(),
-    checkRejectionDistribution(),
-    checkKpiFreshness(),
+    checkPoolAvailability(),
     checkStaleScanners(),
-    checkPoolAvailability()
+    checkPairLinkage(),
   ];
 
   return {
@@ -370,7 +465,9 @@ export function runDataAudit(): AuditReport {
     checks,
     passCount: checks.filter(c => c.severity === 'PASS').length,
     warnCount: checks.filter(c => c.severity === 'WARN').length,
-    failCount: checks.filter(c => c.severity === 'FAIL').length
+    failCount: checks.filter(c => c.severity === 'FAIL').length,
+    infoCount: checks.filter(c => c.severity === 'INFO').length,
+    phase: getOverallPhase(),
   };
 }
 
@@ -380,28 +477,42 @@ export function runDataAudit(): AuditReport {
 
 function severityIcon(s: Severity): string {
   switch (s) {
-    case 'PASS': return '\u2705';
-    case 'WARN': return '\u26A0\uFE0F';
-    case 'FAIL': return '\uD83D\uDD34';
+    case 'PASS': return '\u2705';       // ✅
+    case 'WARN': return '\u26A0\uFE0F'; // ⚠️
+    case 'FAIL': return '\uD83D\uDD34'; // 🔴
+    case 'INFO': return '\uD83D\uDD35'; // 🔵
   }
 }
 
 export function formatAuditReport(report: AuditReport): string {
   const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10);
+  const timeStr = now.toISOString().slice(11, 16) + ' UTC';
 
-  let msg = `🔍 AUDIT · ${dateStr}\n━━━━━━━━━━━━━━━━━━━\n`;
+  let msg = `📊 AUDIT · Production Health\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+  msg += `Phase: ${report.phase}\n\n`;
 
-  for (const check of report.checks) {
-    const icon = check.severity === 'PASS' ? '✅' : check.severity === 'WARN' ? '⚠️' : '🔴';
-    msg += `  ${icon} ${check.name}\n`;
-    if (check.severity !== 'PASS') {
-      msg += `     ${check.detail.slice(0, 60)}\n`;
+  const sections: Array<{ key: AuditCheck['section']; label: string }> = [
+    { key: 'pipeline', label: '⚡ Pipeline' },
+    { key: 'progress', label: '📈 Progress' },
+    { key: 'infrastructure', label: '🛡 Infrastructure' },
+  ];
+
+  for (const { key, label } of sections) {
+    const sectionChecks = report.checks.filter(c => c.section === key);
+    if (sectionChecks.length === 0) continue;
+
+    msg += `${label}\n`;
+    for (const check of sectionChecks) {
+      const icon = severityIcon(check.severity);
+      const nameCol = check.name.padEnd(22);
+      msg += `  ${icon} ${nameCol} ${check.detail}\n`;
     }
+    msg += '\n';
   }
 
-  msg += `━━━━━━━━━━━━━━━━━━━\n`;
-  msg += `  ✅ ${report.passCount} · ⚠️ ${report.warnCount} · 🔴 ${report.failCount}`;
+  msg += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+  msg += `  ✅ ${report.passCount} · 🔵 ${report.infoCount} · ⚠️ ${report.warnCount} · 🔴 ${report.failCount}`;
+  msg += `  · ${timeStr}`;
 
   return msg;
 }
@@ -411,7 +522,7 @@ export function sendAuditReport(): void {
     const report = runDataAudit();
     const message = formatAuditReport(report);
     sendTelegramMessage(message);
-    log.info({ pass: report.passCount, warn: report.warnCount, fail: report.failCount }, 'Data audit report sent');
+    log.info({ pass: report.passCount, warn: report.warnCount, fail: report.failCount, info: report.infoCount, phase: report.phase }, 'Data audit report sent');
   } catch (error) {
     log.error({ err: error instanceof Error ? error.message : error }, 'Failed to send data audit report');
   }

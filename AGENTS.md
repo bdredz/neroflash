@@ -50,6 +50,7 @@ Read `SYSTEM_STATUS.md` before any operational task. Read `ARCHITECTURE.md` befo
 5. **Existing patterns over new patterns.** Before inventing, check if the codebase already solves this. Copy the pattern. Consistency beats novelty.
 6. **Degrade gracefully, crash never.** A scanner with stale prices is better than a crashed scanner. A degraded alert is better than no alert. Always prefer partial function over total failure.
 7. **The repo is the source of truth.** If it's not in code, docs, or config — it doesn't exist. Don't rely on memory, chat, or external docs. Write it down or it will drift.
+8. **Build for the next agent, not the current human.** Every output — logs, reports, state, diagnostics — must be structured and queryable. If the most likely consumer is an agent, the data must be agent-readable first. Human-readable is a free bonus, not the design target.
 
 When facing a tradeoff:
 - **Does it improve data quality or uptime?** → Do it.

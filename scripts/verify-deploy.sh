@@ -48,6 +48,9 @@ SAFETY_TOTAL=4
 PIPELINE_FAILURES=()
 WARNINGS=()
 
+# Capture full output for DB persistence
+FULL_OUTPUT=""
+
 NOW=$(date +%s)
 
 # ---------------------------------------------------------------------------
@@ -595,6 +598,41 @@ done
 
 echo "══════════════════════════════════════════"
 echo ""
+
+# ---------------------------------------------------------------------------
+# Persist results to DB (agent-readable)
+# ---------------------------------------------------------------------------
+COMMIT_HASH=$(git -C /home/ubuntu rev-parse --short HEAD 2>/dev/null || echo "unknown")
+TIMESTAMP=$(date +%s)
+
+# Determine final result string
+if (( ${#PIPELINE_FAILURES[@]} > 0 )); then
+  FINAL_RESULT="FAIL"
+elif (( TOTAL_WARN > 0 )); then
+  FINAL_RESULT="WARN"
+else
+  FINAL_RESULT="PASS"
+fi
+
+# Build JSON arrays from failure/warning messages
+FAIL_JSON=$(printf '%s\n' "${PIPELINE_FAILURES[@]}" 2>/dev/null | python3 -c "
+import sys, json
+lines = [l.strip() for l in sys.stdin if l.strip()]
+print(json.dumps(lines))
+" 2>/dev/null || echo '[]')
+
+WARN_JSON=$(printf '%s\n' "${WARNINGS[@]}" 2>/dev/null | python3 -c "
+import sys, json
+lines = [l.strip() for l in sys.stdin if l.strip()]
+print(json.dumps(lines))
+" 2>/dev/null || echo '[]')
+
+# Escape single quotes in output for SQL
+ESCAPED_OUTPUT=$(echo "$FULL_OUTPUT" | sed "s/'/''/g" 2>/dev/null || echo '')
+ESCAPED_FAIL=$(echo "$FAIL_JSON" | sed "s/'/''/g")
+ESCAPED_WARN=$(echo "$WARN_JSON" | sed "s/'/''/g")
+
+sqlite3 "$DB" "INSERT INTO deploy_verifications (timestamp, commit_hash, result, pipeline_pass, pipeline_total, perf_pass, perf_total, safety_pass, safety_total, failures_json, warnings_json, full_output) VALUES ($TIMESTAMP, '$COMMIT_HASH', '$FINAL_RESULT', $PIPELINE_PASS, $PIPELINE_TOTAL, $PERF_PASS, $PERF_TOTAL, $SAFETY_PASS, $SAFETY_TOTAL, '$ESCAPED_FAIL', '$ESCAPED_WARN', '$ESCAPED_OUTPUT');" 2>/dev/null
 
 # ---------------------------------------------------------------------------
 # Exit

@@ -256,6 +256,22 @@ function createSchema(): void {
     CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents(severity, status);
     CREATE INDEX IF NOT EXISTS idx_incidents_ts ON incidents(timestamp);
 
+    CREATE TABLE IF NOT EXISTS deploy_verifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp INTEGER NOT NULL,
+      commit_hash TEXT,
+      result TEXT NOT NULL,
+      pipeline_pass INTEGER NOT NULL,
+      pipeline_total INTEGER NOT NULL,
+      perf_pass INTEGER NOT NULL,
+      perf_total INTEGER NOT NULL,
+      safety_pass INTEGER NOT NULL,
+      safety_total INTEGER NOT NULL,
+      failures_json TEXT NOT NULL DEFAULT '[]',
+      warnings_json TEXT NOT NULL DEFAULT '[]',
+      full_output TEXT NOT NULL DEFAULT ''
+    );
+
   `);
 
   ensureColumn('trades', 'route_source', 'TEXT');
