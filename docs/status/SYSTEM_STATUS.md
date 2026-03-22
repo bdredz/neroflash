@@ -30,8 +30,8 @@
 | `/stats [hours]` | Win rate, avg profit, top pair |
 | `/pnl` | Today's P&L breakdown + cumulative |
 | `/risk` | Risk params, daily loss cap, kill switch |
-| `/kill` | Emergency stop — pauses all trading |
-| `/unkill` | Disengage kill switch (still paused until /resume) |
+| `/kill` | Emergency stop — all chains, manual resume only |
+| `/unkill` | Disengage kill switch (then /resume to restart) |
 | `/diag` | Full diagnostic: PM2, heartbeats, incidents |
 | `/watchdog [N\|off]` | View/set/disable watchdog interval |
 | `/audit` | 13-check data quality audit |
@@ -65,12 +65,14 @@ _No P1 issues._
 | Database | SQLite at `/home/ubuntu/data/neroflash.db` |
 | DB backups | `/home/ubuntu/backups/neroflash-YYYYMMDD.db` (7-day retention) |
 | Logs | `/home/ubuntu/logs/{process}-out.log` (rotated at 10MB) |
-| Deploy | `ssh ... "cd /home/ubuntu && git pull origin main && npm run build && pm2 restart all"` |
+| Deploy | `ssh ... "cd /home/ubuntu && git pull origin main && npm run build && pm2 restart all"` then `bash scripts/verify-deploy.sh` |
+| Deploy verification | `scripts/verify-deploy.sh` — 3-layer check (pipeline/performance/safety), MUST pass after every deploy |
 
 ## Recent Deployments
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-22 | `e09ac8b` | feat: Elite pause/kill system, deploy verification script, post-mortem |
 | 2026-03-22 | `bb0f0e7` | feat: Base contract deployed, /golive & /gopaper commands, enabled flag for chains |
 | 2026-03-21 | `73532ab` | feat: Telegram control panel overhaul — incidents, dead man's switch, 6 new commands, clean format |
 | 2026-03-20 | `4722905` | fix: isDegraded false positive + catch handleLogs errors |

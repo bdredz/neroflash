@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-21
+> Last updated: 2026-03-22
 
 ## How to use this index
 
@@ -18,6 +18,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [status/2026-03-20-log-review-report.md](status/2026-03-20-log-review-report.md) | Detailed log analysis with issue counts and root causes | Debugging production issues |
 | [status/2026-03-20-full-data-report.md](status/2026-03-20-full-data-report.md) | Complete data archive report: all logs + DB exports analyzed | Full system data review |
 | [status/2026-03-21-chatgpt-ops-brain-analysis.md](status/2026-03-21-chatgpt-ops-brain-analysis.md) | Evidence-based analysis of ChatGPT's Ops Brain proposal vs. repo reality | Evaluating observability architecture direction |
+| [status/2026-03-22-postmortem-system-paused.md](status/2026-03-22-postmortem-system-paused.md) | Post-mortem: 58-hour system pause incident, root cause, corrective actions | Understanding what went wrong and preventive measures |
 
 ## 2. Specifications (read for understanding system design)
 
