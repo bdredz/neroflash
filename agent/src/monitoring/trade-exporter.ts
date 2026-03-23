@@ -101,7 +101,7 @@ export function runTradeExport(): { exported: number; files: string[] } {
   }
 
   if (rows.length > 10_000) {
-    log.info({ count: rows.length }, 'Large initial export — this may take a moment');
+    log.warn({ count: rows.length }, 'Large initial export — this may take a moment');
   }
 
   ensureDir(TRADES_DIR);
