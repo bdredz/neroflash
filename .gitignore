@@ -2,7 +2,10 @@ node_modules/
 dist/
 .env
 *.log
-data/
+# Ignore everything in data/ except trades and snapshots directories
+data/*
+!data/trades
+!data/snapshots
 deployments/
 contracts/artifacts/
 contracts/cache/
