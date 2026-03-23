@@ -1,49 +1,49 @@
 {
-  "generatedAt": "2026-03-23T16:53:37.487Z",
+  "generatedAt": "2026-03-23T17:52:02.839Z",
   "date": "2026-03-23",
   "allTime": {
-    "total": 90753,
+    "total": 91020,
     "simPass": 3669,
-    "simReverted": 38366,
+    "simReverted": 38633,
     "liveWins": 0,
     "liveFail": 0,
-    "avgExpectedPnl": 70.0518,
+    "avgExpectedPnl": 69.9477,
     "avgActualPnl": null,
-    "totalGasCost": 1132.4183,
-    "totalFlashFee": 2268825.0259
+    "totalGasCost": 1135.242,
+    "totalFlashFee": 2275500.0259
   },
   "last24h": {
-    "total": 42035,
+    "total": 42302,
     "simPass": 3669,
-    "simReverted": 38366,
+    "simReverted": 38633,
     "liveWins": 0,
-    "avgExpectedPnl": 71.6021,
-    "simRevertRate": 0.9127
+    "avgExpectedPnl": 71.3684,
+    "simRevertRate": 0.9133
   },
   "perChain": {
     "base": {
-      "total": 13290,
+      "total": 13363,
       "simPass": 948,
-      "simReverted": 12342,
+      "simReverted": 12415,
       "liveWins": 0,
-      "avgExpectedPnl": 69.283,
-      "avgGasCost": 0.007852
+      "avgExpectedPnl": 69.0282,
+      "avgGasCost": 0.007833
     },
     "arbitrum": {
-      "total": 28745,
+      "total": 28939,
       "simPass": 2721,
-      "simReverted": 26024,
+      "simReverted": 26218,
       "liveWins": 0,
-      "avgExpectedPnl": 72.6744,
-      "avgGasCost": 0.015262
+      "avgExpectedPnl": 72.4491,
+      "avgGasCost": 0.015246
     }
   },
   "byRouteType": [
     {
       "routeType": "direct",
-      "total": 42035,
+      "total": 42302,
       "wins": 0,
-      "avgExpectedPnl": 71.6021
+      "avgExpectedPnl": 71.3684
     }
   ],
   "topRevertFingerprints": [
@@ -91,24 +91,24 @@
   "brainStats": [
     {
       "brainRegime": "normal",
-      "total": 41491,
-      "avgScore": 0.1477,
+      "total": 41751,
+      "avgScore": 0.1495,
       "execDecisions": 0,
       "skipDecisions": 0
     },
     {
       "brainRegime": "fast_market",
-      "total": 544,
-      "avgScore": 0.1161,
+      "total": 551,
+      "avgScore": 0.1191,
       "execDecisions": 0,
       "skipDecisions": 0
     }
   ],
   "pipelineLatency": {
-    "avgMs": 57.23,
+    "avgMs": 57.16,
     "minMs": 18,
     "maxMs": 10244,
-    "sampleCount": 42035,
+    "sampleCount": 42302,
     "p50Ms": 51,
     "p95Ms": 102
   },
