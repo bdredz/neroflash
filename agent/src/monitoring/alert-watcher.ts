@@ -1,7 +1,7 @@
 import { sendTelegramMessage } from '../interface/telegram-bot';
 import { parseBrainHealth, parseBrainReview } from './brain-health-types';
 import { parseScannerHealth } from './scanner-health-types';
-import { insertIncident, resolveIncidentsByCategory, getActiveChainNames, countRecentIncidentReopens } from 'neroflash-shared';
+import { insertIncident, resolveIncidentsByCategory, getActiveChainNames, countRecentIncidentReopens, getDb } from 'neroflash-shared';
 
 // ---------------------------------------------------------------------------
 // Proactive alert watcher
@@ -24,6 +24,9 @@ const activeAlerts = new Map<string, Set<string>>();
 // Track previous tx_build_failed counts for delta detection
 const prevTxBuildFailCounts = new Map<string, number>();
 
+const ZERO_TRADE_WINDOW_S = 1800; // 30 minutes with no trades = alert
+const SIM_REVERT_RATE_THRESHOLD = 0.95; // >95% sim revert rate = alert
+
 type AlertCondition =
   | 'price_unhealthy'
   | 'block_stale'
@@ -31,7 +34,9 @@ type AlertCondition =
   | 'db_write_failed'
   | 'tx_build_failures'
   | 'brain_degraded'
-  | 'brain_quarantine';
+  | 'brain_quarantine'
+  | 'zero_trades'
+  | 'sim_revert_rate';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -193,6 +198,45 @@ export async function runAlertWatcher(): Promise<void> {
       null,
       'WARNING',
       JSON.stringify(brainReview),
+    );
+
+    // 8. Zero-trade detection — scanner is running but no trades being recorded
+    const db = getDb();
+    const now = Math.floor(Date.now() / 1000);
+    const tradeCountRow = db.prepare(
+      `SELECT COUNT(*) as count FROM trades WHERE chain = ? AND timestamp >= ?`
+    ).get(chain, now - ZERO_TRADE_WINDOW_S) as { count: number };
+
+    // Only alert if scanner is active (has health data) but no trades
+    const routesDetected = health.routeStats?.detected ?? 0;
+    await checkCondition(
+      chain,
+      'zero_trades',
+      tradeCountRow.count === 0 && routesDetected > 0,
+      `🔴 CRITICAL · Zero Trades · ${chain}\n  No trades recorded in ${ZERO_TRADE_WINDOW_S / 60}min · ${routesDetected} routes evaluated but none accepted`,
+      `✅ RECOVERED · Trade Flow · ${chain}`,
+      'CRITICAL',
+      JSON.stringify({ tradeCount: tradeCountRow.count, routesDetected }),
+    );
+
+    // 9. Simulation revert rate — all sims failing = broken pipeline (not market conditions)
+    const simStatsRow = db.prepare(`
+      SELECT
+        COUNT(*) as total,
+        SUM(CASE WHEN status = 'paper_reverted' THEN 1 ELSE 0 END) as reverted
+      FROM trades
+      WHERE chain = ? AND status IN ('paper', 'paper_reverted') AND timestamp >= ?
+    `).get(chain, now - ZERO_TRADE_WINDOW_S) as { total: number; reverted: number };
+
+    const simRevertRate = simStatsRow.total > 0 ? simStatsRow.reverted / simStatsRow.total : 0;
+    await checkCondition(
+      chain,
+      'sim_revert_rate',
+      simStatsRow.total >= 10 && simRevertRate >= SIM_REVERT_RATE_THRESHOLD,
+      `🔴 CRITICAL · Sim Revert Rate · ${chain}\n  ${(simRevertRate * 100).toFixed(0)}% of ${simStatsRow.total} simulations reverted · Likely systematic issue`,
+      `✅ RECOVERED · Sim Health · ${chain}`,
+      'CRITICAL',
+      JSON.stringify({ total: simStatsRow.total, reverted: simStatsRow.reverted, rate: simRevertRate }),
     );
   }
 }

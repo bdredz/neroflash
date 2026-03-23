@@ -42,7 +42,7 @@ function getSystemPhase(chain: string): 'paper-collecting' | 'paper-ready' | 'li
   if (liveRow.count > 0) return 'live';
 
   const paperRow = db.prepare(
-    "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status = 'paper'"
+    "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status IN ('paper', 'paper_reverted')"
   ).get(chain) as { count: number };
 
   if (paperRow.count >= PAPER_GRADUATION_THRESHOLD) return 'paper-ready';
@@ -105,15 +105,36 @@ function checkSimulationCoverage(): AuditCheck {
   const now = Math.floor(Date.now() / 1000);
   const since = now - 24 * 3600;
 
-  const row = db.prepare(`
+  // Count paper_reverted trades (simulation ran but reverted) — this is the sim failure rate
+  const revertedRow = db.prepare(`
+    SELECT COUNT(*) as count FROM trades
+    WHERE status = 'paper_reverted' AND timestamp >= ?
+  `).get(since) as { count: number };
+
+  // Count paper trades with actual_pnl=0 and block_number=0 — these never got simulated at all
+  const unsimRow = db.prepare(`
     SELECT COUNT(*) as count FROM trades
     WHERE status = 'paper' AND actual_pnl = 0 AND block_number = 0 AND timestamp >= ?
   `).get(since) as { count: number };
 
-  if (row.count > 0) {
-    return { name: 'Simulation coverage', severity: 'WARN', detail: `${row.count} unvalidated paper trades (no eth_call sim)`, section: 'pipeline' };
+  const totalPaperRow = db.prepare(`
+    SELECT COUNT(*) as count FROM trades
+    WHERE status IN ('paper', 'paper_reverted') AND timestamp >= ?
+  `).get(since) as { count: number };
+
+  const totalPaper = totalPaperRow.count || 1;
+  const revertRate = ((revertedRow.count / totalPaper) * 100).toFixed(0);
+
+  if (unsimRow.count > 0) {
+    return { name: 'Simulation coverage', severity: 'FAIL', detail: `${unsimRow.count} unsimulated paper trades · ${revertedRow.count} reverted (${revertRate}%)`, section: 'pipeline' };
   }
-  return { name: 'Simulation coverage', severity: 'PASS', detail: 'All validated', section: 'pipeline' };
+  if (revertedRow.count > 0 && Number(revertRate) > 95) {
+    return { name: 'Simulation coverage', severity: 'WARN', detail: `${revertRate}% sim revert rate (${revertedRow.count}/${totalPaper}) — may indicate systematic issue`, section: 'pipeline' };
+  }
+  if (revertedRow.count > 0) {
+    return { name: 'Simulation coverage', severity: 'PASS', detail: `${revertRate}% sim revert rate (${revertedRow.count}/${totalPaper})`, section: 'pipeline' };
+  }
+  return { name: 'Simulation coverage', severity: 'PASS', detail: 'All simulations passing', section: 'pipeline' };
 }
 
 function checkScannerUptime(): AuditCheck {
@@ -352,7 +373,7 @@ function checkPerformanceByPhase(): AuditCheck {
     if (phase === 'paper-collecting') {
       // Pre-graduation: show count toward gate — this metric drives the go-live decision
       const paperRow = db.prepare(
-        "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status = 'paper'"
+        "SELECT COUNT(*) as count FROM trades WHERE chain = ? AND status IN ('paper', 'paper_reverted')"
       ).get(chain) as { count: number };
       const count = paperRow.count;
       const pct = Math.min(100, Math.floor((count / PAPER_GRADUATION_THRESHOLD) * 100));
@@ -365,7 +386,7 @@ function checkPerformanceByPhase(): AuditCheck {
         SELECT COUNT(*) as total,
           SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
           ROUND(AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END), 4) as avg_win
-        FROM trades WHERE chain = ? AND status = 'paper'
+        FROM trades WHERE chain = ? AND status IN ('paper', 'paper_reverted')
       `).get(chain) as { total: number; wins: number; avg_win: number | null };
       const winRate = statsRow.total > 0 ? ((statsRow.wins / statsRow.total) * 100).toFixed(1) : '0';
       details.push(`${chain}: READY — ${statsRow.total} paper, ${winRate}% win rate`);

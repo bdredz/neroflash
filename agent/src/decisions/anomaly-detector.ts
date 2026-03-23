@@ -69,7 +69,7 @@ export function runAnomalyDetector(): Anomaly[] {
       CAST(timestamp / 86400 AS INTEGER) as day,
       SUM(CASE WHEN status = 'success' THEN actual_pnl - flash_fee ELSE 0 END) - SUM(gas_cost) as netPnl
     FROM trades
-    WHERE timestamp >= ? AND status != 'paper'
+    WHERE timestamp >= ? AND status IN ('success', 'reverted', 'failed')
     GROUP BY day
     ORDER BY day ASC
   `).all(thirtyDaysAgo) as { day: number; netPnl: number }[];

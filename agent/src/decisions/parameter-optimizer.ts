@@ -82,7 +82,7 @@ export function runParameterOptimizer() {
     const recentTrades = db.prepare(`
       SELECT AVG(gas_cost) as avgGas 
       FROM trades 
-      WHERE chain = ? AND timestamp >= ? AND status != 'paper'
+      WHERE chain = ? AND timestamp >= ? AND status IN ('success', 'reverted', 'failed')
     `).get(chain, now - 3600) as { avgGas: number | null };
     
     const avgGas = recentTrades.avgGas;

@@ -44,6 +44,33 @@ export function logTrade(input: TradeLogInput): number {
     );
   }
 
+  // Zero-trust validation: reject data that would corrupt analysis
+  if (input.expectedPnl === 0 && input.status !== 'paper_reverted') {
+    throw new Error(
+      `Trade rejected: expectedPnl=0 for status=${input.status}. ` +
+      `Zero expected profit means broken profitability calc. Data integrity guardrail.`
+    );
+  }
+
+  if (input.route.inputAmount === 0n) {
+    throw new Error(
+      `Trade rejected: inputAmount=0. Zero flash amount is invalid. Data integrity guardrail.`
+    );
+  }
+
+  // Sanity bounds: catch wildly wrong values that indicate calculation bugs
+  if (Math.abs(input.expectedPnl) > 10_000) {
+    throw new Error(
+      `Trade rejected: expectedPnl=${input.expectedPnl} exceeds sanity bound ($10k). Likely calculation bug.`
+    );
+  }
+
+  if (input.gasCost < 0 || input.gasCost > 1_000) {
+    throw new Error(
+      `Trade rejected: gasCost=${input.gasCost} outside sanity bounds (0-$1000). Likely calculation bug.`
+    );
+  }
+
   return insertTrade({
     chain: input.chain,
     timestamp: Math.floor(Date.now() / 1000),

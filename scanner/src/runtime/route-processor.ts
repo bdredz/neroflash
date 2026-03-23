@@ -315,6 +315,10 @@ async function handlePaperRoute(input: {
     input.runtimeHealth.recordRejection('simulation_reverted');
   }
 
+  // Zero-trust: sim-pass and sim-fail are distinct statuses.
+  // paper_reverted = simulation reverted (actual_pnl unknown, recorded as 0)
+  // paper = simulation passed (actual_pnl = profitability estimate)
+  const tradeStatus = simulation.success ? 'paper' as const : 'paper_reverted' as const;
   const actualPnl = simulation.success ? input.profitabilityNetPnl : 0;
   logTradeSafely(input.runtimeHealth, () => logTrade({
     chain: input.chain.name,
@@ -332,7 +336,7 @@ async function handlePaperRoute(input: {
     gasCost: input.gasCostUsd,
     flashFee: input.flashFeeUsd,
     txHash: '',
-    status: 'paper',
+    status: tradeStatus,
     detectionMs: Number(input.logContext.detectionLatencyMs),
     executionMs: simLatencyMs,
     blockNumber: Number(simulation.blockNumber)

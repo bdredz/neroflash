@@ -75,7 +75,7 @@ export function calculatePairKPIs(pairId: number): PairKPIs {
   const allRepsObj = db.prepare(`
     SELECT
       COUNT(*) as totalReps,
-      COALESCE(SUM(CASE WHEN status != 'paper' THEN 1 ELSE 0 END), 0) as liveReps
+      COALESCE(SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END), 0) as liveReps
     FROM trades
     WHERE pair_id = ?
   `).get(pairId) as { totalReps: number; liveReps: number };
@@ -121,7 +121,7 @@ export function calculateChainKPIs(chain: string): ChainKPIs {
       SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as wins,
       AVG(CASE WHEN status = 'success' THEN actual_pnl ELSE NULL END) as avgProfit
     FROM trades
-    WHERE chain = ? AND timestamp >= ? AND status != 'paper'
+    WHERE chain = ? AND timestamp >= ? AND status IN ('success', 'reverted', 'failed')
   `).get(chain, sevenDaysAgo) as { wins: number | null; avgProfit: number | null };
 
   const wins7d = stats7d.wins || 0;
@@ -135,7 +135,7 @@ export function calculateChainKPIs(chain: string): ChainKPIs {
       SUM(gas_cost) as totalGas,
       SUM(CASE WHEN status = 'success' THEN actual_pnl ELSE 0 END) as totalProfit
     FROM trades
-    WHERE chain = ? AND timestamp >= ? AND status != 'paper'
+    WHERE chain = ? AND timestamp >= ? AND status IN ('success', 'reverted', 'failed')
   `).get(chain, twentyFourHoursAgo) as { totalGas: number | null; totalProfit: number | null };
 
   const totalGas = stats24h.totalGas || 0;
@@ -163,7 +163,7 @@ export function calculateSystemKPIs(): SystemKPIs {
       SUM(CASE WHEN status = 'success' THEN actual_pnl - flash_fee ELSE 0 END) - SUM(gas_cost) as dailyNetPnl,
       SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as dailyWins
     FROM trades
-    WHERE timestamp >= ? AND status != 'paper'
+    WHERE timestamp >= ? AND status IN ('success', 'reverted', 'failed')
   `).get(twentyFourHoursAgo) as { dailyNetPnl: number | null; dailyWins: number | null };
 
   const dailyNetPnl = stats24h.dailyNetPnl || 0;
@@ -195,7 +195,7 @@ export function calculateSystemKPIs(): SystemKPIs {
       SELECT 
         SUM(CASE WHEN status = 'success' THEN actual_pnl - flash_fee ELSE 0 END) - SUM(gas_cost) as netPnl
       FROM trades
-      WHERE timestamp >= ? AND timestamp < ? AND status != 'paper'
+      WHERE timestamp >= ? AND timestamp < ? AND status IN ('success', 'reverted', 'failed')
     `).get(start, end) as { netPnl: number | null };
 
     const netPnl = dailyRow.netPnl || 0;
@@ -331,7 +331,7 @@ export function calculateCalibrationKPIs(pairId: number, promotedAt: number): Ca
       AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfit,
       AVG(gas_cost) as avgGas
     FROM trades
-    WHERE pair_id = ? AND timestamp < ? AND status = 'paper'
+    WHERE pair_id = ? AND timestamp < ? AND status IN ('paper', 'paper_reverted')
   `).get(pairId, promotedAt) as { attempts: number; wins: number; avgProfit: number | null; avgGas: number | null };
 
   // Live period: trades after promotion (non-paper)
@@ -342,7 +342,7 @@ export function calculateCalibrationKPIs(pairId: number, promotedAt: number): Ca
       AVG(CASE WHEN status = 'success' THEN actual_pnl ELSE NULL END) as avgProfit,
       AVG(gas_cost) as avgGas
     FROM trades
-    WHERE pair_id = ? AND timestamp >= ? AND status != 'paper'
+    WHERE pair_id = ? AND timestamp >= ? AND status IN ('success', 'reverted', 'failed')
   `).get(pairId, promotedAt) as { attempts: number; wins: number; avgProfit: number | null; avgGas: number | null };
 
   const paperAttempts = paperStats.attempts || 0;

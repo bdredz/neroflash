@@ -89,7 +89,7 @@ function createSchema(): void {
       gas_cost REAL NOT NULL,
       flash_fee REAL NOT NULL,
       tx_hash TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('success','reverted','failed','paper','paper_archived')),
+      status TEXT NOT NULL CHECK(status IN ('success','reverted','failed','paper','paper_reverted','paper_archived')),
       detection_ms REAL NOT NULL,
       execution_ms REAL NOT NULL,
       block_number INTEGER NOT NULL
@@ -306,6 +306,54 @@ function createSchema(): void {
   ensureColumn('route_decisions', 'actual_pnl', 'REAL');
   ensureColumn('route_decisions', 'evaluated_at', 'INTEGER');
   ensureColumn('fingerprint_stats', 'quarantine_until', 'INTEGER');
+
+  // Migrate trades CHECK constraint to include 'paper_reverted' status.
+  // SQLite CHECK constraints can't be altered, so we recreate the table if needed.
+  migrateTradesCheckConstraint();
+}
+
+function migrateTradesCheckConstraint(): void {
+  // Check if the current CHECK constraint already includes paper_reverted
+  const tableInfo = getDb().prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='trades'").get() as { sql: string } | undefined;
+  if (!tableInfo || tableInfo.sql.includes('paper_reverted')) return;
+
+  // Recreate table with updated constraint
+  getDb().exec(`
+    CREATE TABLE IF NOT EXISTS trades_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chain TEXT NOT NULL,
+      timestamp INTEGER NOT NULL,
+      pair_id INTEGER NOT NULL,
+      route_type TEXT NOT NULL,
+      route_source TEXT,
+      fingerprint TEXT,
+      brain_score REAL,
+      brain_confidence REAL,
+      brain_decision TEXT,
+      brain_regime TEXT,
+      route_decision_id INTEGER,
+      brain_policy_version TEXT,
+      flash_amount TEXT NOT NULL,
+      expected_pnl REAL NOT NULL,
+      actual_pnl REAL NOT NULL,
+      gas_cost REAL NOT NULL,
+      flash_fee REAL NOT NULL,
+      tx_hash TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('success','reverted','failed','paper','paper_reverted','paper_archived')),
+      detection_ms REAL NOT NULL,
+      execution_ms REAL NOT NULL,
+      block_number INTEGER NOT NULL
+    );
+
+    INSERT INTO trades_new SELECT * FROM trades;
+    DROP TABLE trades;
+    ALTER TABLE trades_new RENAME TO trades;
+
+    CREATE INDEX IF NOT EXISTS idx_trades_chain_ts ON trades(chain, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_trades_pair_id ON trades(pair_id);
+    CREATE INDEX IF NOT EXISTS idx_trades_pair_timestamp ON trades(pair_id, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_trades_status ON trades(status);
+  `);
 }
 
 function ensureColumn(

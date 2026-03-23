@@ -74,7 +74,7 @@ export function evaluatePairLifecycle() {
             COUNT(*) as attempts,
             SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as wins
           FROM trades
-          WHERE pair_id = ? AND timestamp >= ? AND status != 'paper'
+          WHERE pair_id = ? AND timestamp >= ? AND status IN ('success', 'reverted', 'failed')
         `).get(pair.id, sevenDaysAgo) as { attempts: number; wins: number };
         
         const winRate7d = stats7d.attempts > 0 ? stats7d.wins / stats7d.attempts : 0;

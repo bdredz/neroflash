@@ -128,7 +128,7 @@ async function main() {
     try {
       const alertsEnabled = getSystemState('telegram_trade_alerts') === 'true';
       if (!alertsEnabled) return;
-      const trades = getTradesSince(lastTradeAlertTs).filter(t => t.status !== 'paper');
+      const trades = getTradesSince(lastTradeAlertTs).filter(t => t.status === 'success' || t.status === 'reverted' || t.status === 'failed');
       for (const t of trades) {
         const pair = getPairById(t.pairId);
         const pairName = pair ? `${pair.tokenIn}/${pair.tokenOut}` : `Pair #${t.pairId}`;

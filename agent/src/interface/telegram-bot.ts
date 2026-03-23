@@ -181,6 +181,7 @@ export function initTelegramBot(): Telegraf {
         COUNT(*) as total,
         SUM(CASE WHEN status IN ('success','paper') AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
         SUM(CASE WHEN status IN ('success','paper') AND actual_pnl <= 0 THEN 1 ELSE 0 END) as losses,
+        SUM(CASE WHEN status = 'paper_reverted' THEN 1 ELSE 0 END) as simReverts,
         SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
         SUM(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE 0 END) as grossProfit,
         SUM(gas_cost) as totalGas,
@@ -677,7 +678,7 @@ export function initTelegramBot(): Telegraf {
 
         const paperRow = db.prepare(`
           SELECT COUNT(*) as cnt, AVG(detection_ms) as avgDet, AVG(expected_pnl) as avgEv
-          FROM trades WHERE chain = ? AND status = 'paper' AND timestamp >= ?
+          FROM trades WHERE chain = ? AND status IN ('paper', 'paper_reverted') AND timestamp >= ?
         `).get(chain, since24h) as { cnt: number; avgDet: number | null; avgEv: number | null };
 
         if (paperRow.cnt > 0) {
@@ -853,12 +854,12 @@ export function initTelegramBot(): Telegraf {
         SUM(actual_pnl) - SUM(gas_cost) - SUM(flash_fee) as netPnl,
         COUNT(*) as trades,
         SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins
-      FROM trades WHERE timestamp >= ? AND status != 'paper'
+      FROM trades WHERE timestamp >= ? AND status IN ('success', 'reverted', 'failed')
     `).get(todayStart) as any;
 
     const cumulative = db.prepare(`
       SELECT SUM(actual_pnl) - SUM(gas_cost) - SUM(flash_fee) as netPnl
-      FROM trades WHERE status != 'paper'
+      FROM trades WHERE status IN ('success', 'reverted', 'failed')
     `).get() as any;
 
     const net = today?.netPnl ?? 0;
@@ -885,7 +886,7 @@ export function initTelegramBot(): Telegraf {
 
     const todayLoss = db.prepare(`
       SELECT COALESCE(SUM(ABS(actual_pnl) + gas_cost), 0) as totalLoss
-      FROM trades WHERE timestamp >= ? AND actual_pnl < 0 AND status != 'paper'
+      FROM trades WHERE timestamp >= ? AND actual_pnl < 0 AND status IN ('success', 'reverted', 'failed')
     `).get(todayStart) as any;
 
     const isPaused = getSystemState('system_paused') === 'true';
@@ -964,7 +965,7 @@ export function initTelegramBot(): Telegraf {
         SELECT COUNT(*) as total,
           COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) as wins
         FROM trades
-        WHERE chain = ? AND status = 'paper'
+        WHERE chain = ? AND status IN ('paper', 'paper_reverted')
       `).get(chain) as { total: number; wins: number };
 
       if (stats.total < 50) {
@@ -1201,9 +1202,9 @@ export function sendDailySummary() {
   for (const chain of chains) {
     const row = db.prepare(`
       SELECT
-        SUM(CASE WHEN actual_pnl > 0 AND status != 'paper' THEN 1 ELSE 0 END) as wins,
-        SUM(CASE WHEN actual_pnl <= 0 AND status != 'paper' THEN 1 ELSE 0 END) as losses,
-        SUM(CASE WHEN status != 'paper' THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
+        SUM(CASE WHEN actual_pnl > 0 AND status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as wins,
+        SUM(CASE WHEN actual_pnl <= 0 AND status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as losses,
+        SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
       FROM trades WHERE chain = ? AND timestamp >= ?
     `).get(chain, since24h) as { wins: number; losses: number; netPnl: number } | undefined;
 
@@ -1217,10 +1218,10 @@ export function sendDailySummary() {
   // Total line
   const totals = db.prepare(`
     SELECT
-      SUM(CASE WHEN actual_pnl > 0 AND status != 'paper' THEN 1 ELSE 0 END) as wins,
-      SUM(CASE WHEN actual_pnl <= 0 AND status != 'paper' THEN 1 ELSE 0 END) as losses,
-      SUM(CASE WHEN status != 'paper' THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl,
-      SUM(CASE WHEN status != 'paper' THEN gas_cost ELSE 0 END) as totalGas
+      SUM(CASE WHEN actual_pnl > 0 AND status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as wins,
+      SUM(CASE WHEN actual_pnl <= 0 AND status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as losses,
+      SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl,
+      SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN gas_cost ELSE 0 END) as totalGas
     FROM trades WHERE timestamp >= ?
   `).get(since24h) as { wins: number; losses: number; netPnl: number; totalGas: number } | undefined;
 
@@ -1248,12 +1249,12 @@ export function sendHourlySummary() {
   const summary = db.prepare(`
     SELECT
       COUNT(*) as total,
-      SUM(CASE WHEN actual_pnl > 0 AND status != 'paper' THEN 1 ELSE 0 END) as wins,
-      SUM(CASE WHEN actual_pnl <= 0 AND status != 'paper' THEN 1 ELSE 0 END) as losses,
+      SUM(CASE WHEN actual_pnl > 0 AND status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as wins,
+      SUM(CASE WHEN actual_pnl <= 0 AND status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as losses,
       SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
-      SUM(CASE WHEN status != 'paper' THEN actual_pnl ELSE 0 END) as grossPnl,
-      SUM(CASE WHEN status != 'paper' THEN gas_cost ELSE 0 END) as totalGas,
-      SUM(CASE WHEN status != 'paper' THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
+      SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl ELSE 0 END) as grossPnl,
+      SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN gas_cost ELSE 0 END) as totalGas,
+      SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
     FROM trades WHERE timestamp >= ?
   `).get(since) as any;
 
@@ -1270,7 +1271,7 @@ export function sendHourlySummary() {
   // Best trade
   const best = db.prepare(`
     SELECT actual_pnl, chain, route_type, pair_id
-    FROM trades WHERE timestamp >= ? AND status != 'paper' AND actual_pnl > 0
+    FROM trades WHERE timestamp >= ? AND status IN ('success', 'reverted', 'failed') AND actual_pnl > 0
     ORDER BY actual_pnl DESC LIMIT 1
   `).get(since) as any;
 
