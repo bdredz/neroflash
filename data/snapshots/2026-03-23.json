@@ -1,49 +1,49 @@
 {
-  "generatedAt": "2026-03-23T14:53:46.504Z",
+  "generatedAt": "2026-03-23T16:53:37.487Z",
   "date": "2026-03-23",
   "allTime": {
-    "total": 81516,
+    "total": 90753,
     "simPass": 3669,
-    "simReverted": 29129,
+    "simReverted": 38366,
     "liveWins": 0,
     "liveFail": 0,
-    "avgExpectedPnl": 69.4849,
+    "avgExpectedPnl": 70.0518,
     "avgActualPnl": null,
-    "totalGasCost": 1042.4681,
-    "totalFlashFee": 2037900.0257
+    "totalGasCost": 1132.4183,
+    "totalFlashFee": 2268825.0259
   },
   "last24h": {
-    "total": 32798,
+    "total": 42035,
     "simPass": 3669,
-    "simReverted": 29129,
+    "simReverted": 38366,
     "liveWins": 0,
-    "avgExpectedPnl": 70.6297,
-    "simRevertRate": 0.8881
+    "avgExpectedPnl": 71.6021,
+    "simRevertRate": 0.9127
   },
   "perChain": {
     "base": {
-      "total": 9917,
+      "total": 13290,
       "simPass": 948,
-      "simReverted": 8969,
+      "simReverted": 12342,
       "liveWins": 0,
-      "avgExpectedPnl": 66.2062,
-      "avgGasCost": 0.009137
+      "avgExpectedPnl": 69.283,
+      "avgGasCost": 0.007852
     },
     "arbitrum": {
-      "total": 22881,
+      "total": 28745,
       "simPass": 2721,
-      "simReverted": 20160,
+      "simReverted": 26024,
       "liveWins": 0,
-      "avgExpectedPnl": 72.547,
-      "avgGasCost": 0.015842
+      "avgExpectedPnl": 72.6744,
+      "avgGasCost": 0.015262
     }
   },
   "byRouteType": [
     {
       "routeType": "direct",
-      "total": 32798,
+      "total": 42035,
       "wins": 0,
-      "avgExpectedPnl": 70.6297
+      "avgExpectedPnl": 71.6021
     }
   ],
   "topRevertFingerprints": [
@@ -68,6 +68,10 @@
       "count": 895
     },
     {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0x42fc852a750ba93d5bf772ecdc857e87a86403a9>0xc473e2aee3441bf9240be85eb122abb059a3b57c|16-20UTC|stale|low|high",
+      "count": 784
+    },
+    {
       "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0x6f38e884725a116c9c7fbf208e79fe8828a2595f>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|11-15UTC|stale|low|high",
       "count": 738
     },
@@ -82,33 +86,29 @@
     {
       "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc473e2aee3441bf9240be85eb122abb059a3b57c>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|13-17UTC|aging|low|high",
       "count": 703
-    },
-    {
-      "fingerprint": "base|direct|onchain_direct|0x4200000000000000000000000000000000000006>0x833589fcd6edb6e08f4c7c32d4f71b54bda02913>0x4200000000000000000000000000000000000006|0xb4cb800910b228ed3d0834cf79d697127bbb00e5>0x0b1c2dcbbfa744ebd3fc17ff1a96a1e1eb4b2d69|13-17UTC|stale|low|high",
-      "count": 691
     }
   ],
   "brainStats": [
     {
       "brainRegime": "normal",
-      "total": 32357,
-      "avgScore": 0.1467,
+      "total": 41491,
+      "avgScore": 0.1477,
       "execDecisions": 0,
       "skipDecisions": 0
     },
     {
       "brainRegime": "fast_market",
-      "total": 441,
-      "avgScore": 0.1204,
+      "total": 544,
+      "avgScore": 0.1161,
       "execDecisions": 0,
       "skipDecisions": 0
     }
   ],
   "pipelineLatency": {
-    "avgMs": 57.34,
+    "avgMs": 57.23,
     "minMs": 18,
     "maxMs": 10244,
-    "sampleCount": 32798,
+    "sampleCount": 42035,
     "p50Ms": 51,
     "p95Ms": 102
   },
