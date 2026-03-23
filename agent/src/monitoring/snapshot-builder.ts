@@ -176,11 +176,12 @@ export function runSnapshotExport(): void {
 
   try {
     const relFile = path.relative(REPO_ROOT, filePath);
-    execSync(`cd "${REPO_ROOT}" && git pull --rebase origin main`, { stdio: 'pipe', timeout: 30000 });
+    // Stage first to avoid "unstaged changes" error on git pull --rebase
     execSync(`cd "${REPO_ROOT}" && git add "${relFile}"`, { stdio: 'pipe' });
     const diff = execSync(`cd "${REPO_ROOT}" && git diff --cached --stat`, { stdio: 'pipe' }).toString();
     if (diff.trim()) {
       execSync(`cd "${REPO_ROOT}" && git commit -m "data: snapshot ${dateKey}"`, { stdio: 'pipe' });
+      execSync(`cd "${REPO_ROOT}" && git pull --rebase origin main`, { stdio: 'pipe', timeout: 30000 });
       execSync(`cd "${REPO_ROOT}" && git push origin main`, { stdio: 'pipe', timeout: 30000 });
       setSystemState('snapshot_export_last_pushed_date', dateKey);
       log.info({ file: relFile }, 'Snapshot pushed to git');

@@ -129,15 +129,15 @@ export function runTradeExport(): { exported: number; files: string[] } {
 
   log.info({ exported: rows.length, files: writtenFiles.length, maxTs }, 'Trade export complete');
 
-  // Git: pull --rebase to avoid conflicts, then commit + push
+  // Git: stage + commit first (avoids "unstaged changes" on pull --rebase), then sync + push
   try {
     const relFiles = writtenFiles.map(f => path.relative(REPO_ROOT, f));
-    execSync(`cd "${REPO_ROOT}" && git pull --rebase origin main`, { stdio: 'pipe', timeout: 30000 });
     execSync(`cd "${REPO_ROOT}" && git add ${relFiles.map(f => `"${f}"`).join(' ')}`, { stdio: 'pipe' });
     execSync(
       `cd "${REPO_ROOT}" && git commit -m "data: trade export ${new Date().toISOString().slice(0, 10)} (+${rows.length} trades)"`,
       { stdio: 'pipe' }
     );
+    execSync(`cd "${REPO_ROOT}" && git pull --rebase origin main`, { stdio: 'pipe', timeout: 30000 });
     execSync(`cd "${REPO_ROOT}" && git push origin main`, { stdio: 'pipe', timeout: 30000 });
     log.info({ files: relFiles }, 'Trade data pushed to git');
   } catch (err) {
