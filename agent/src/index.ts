@@ -12,6 +12,8 @@ import { initTelegramBot, sendDailySummary, sendTradeAlert, sendHourlySummary } 
 import { runHealthMonitor } from './monitoring/health-monitor';
 import { sendAuditReport } from './monitoring/data-auditor';
 import { runAndAlertTradeOpsAudit } from './monitoring/trade-ops-auditor';
+import { runTradeExport } from './monitoring/trade-exporter';
+import { runSnapshotExport } from './monitoring/snapshot-builder';
 
 async function main() {
   logger.info('Starting NeroFlash Operations Agent...');
@@ -111,11 +113,21 @@ async function main() {
     }
   }, 30 * 60 * 1000);
 
-  // Trade Ops Auditor: 30min interval — end-to-end trade pipeline integrity
+  // Trade Ops Auditor + Data Export: 30min interval
   setInterval(() => {
     runAndAlertTradeOpsAudit().catch((err: unknown) => {
       logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Trade Ops Auditor');
     });
+    try {
+      runTradeExport();
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Trade Exporter');
+    }
+    try {
+      runSnapshotExport();
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Snapshot Builder');
+    }
   }, 30 * 60 * 1000);
 
   // Ops Agent heartbeat: 30s interval — scanners check this for dead man's switch
@@ -129,6 +141,16 @@ async function main() {
 
   // Write initial heartbeat immediately
   setSystemState('ops_agent_heartbeat', String(Math.floor(Date.now() / 1000)));
+
+  // Run trade export on startup to catch up on missed trades
+  setTimeout(() => {
+    try { runTradeExport(); } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in startup trade export');
+    }
+    try { runSnapshotExport(); } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in startup snapshot');
+    }
+  }, 5000);
 
   // Live trade alert checker: 15s interval
   let lastTradeAlertTs = Math.floor(Date.now() / 1000);
