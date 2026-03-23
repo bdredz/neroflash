@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-22
+> Last updated: 2026-03-23
 
 ## How to use this index
 
@@ -35,13 +35,19 @@ Read this file first. It tells you where everything is. Each section links to on
 | [CHAINS.md](CHAINS.md) | Per-chain config: RPCs, DEXes, price feeds, transport modes | Adding chains or debugging chain-specific issues |
 | [CONTRACTS.md](CONTRACTS.md) | Smart contract status, deployment addresses, env vars needed | Contract deployment or tx-builder work |
 
-## 4. Active Plans
+## 4. Analysis
+
+| Document | Purpose | When to read |
+|----------|---------|-------------|
+| [analysis/2026-03-23-trade-analysis-tools-roadmap.md](analysis/2026-03-23-trade-analysis-tools-roadmap.md) | Python tool evaluation (empyrical, vectorbt, MLFinLab, statsmodels) with data-quality triggers | Deciding when to add statistical tools |
+
+## 5. Active Plans
 
 | Document | Purpose | Status |
 |----------|---------|--------|
 | *(none currently active)* | | |
 
-## 5. Completed Plans
+## 6. Completed Plans
 
 | Document | Completed | Summary |
 |----------|-----------|---------|
@@ -49,7 +55,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [plans/completed/2026-03-19-zksync-production-ready.md](plans/completed/2026-03-19-zksync-production-ready.md) | 2026-03-19 | Per-chain price staleness, cross-DEX pairs, polling stability |
 | [plans/completed/2026-03-21-telegram-control-panel.md](plans/completed/2026-03-21-telegram-control-panel.md) | 2026-03-21 | Telegram overhaul: incidents table, dead man's switch, 6 new commands, trade alerts, hourly summary |
 
-## 6. Archive (historical, do not read unless specifically needed)
+## 7. Archive (historical, do not read unless specifically needed)
 
 | Directory | Contents |
 |-----------|----------|
