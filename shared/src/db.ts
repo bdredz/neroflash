@@ -317,7 +317,9 @@ function migrateTradesCheckConstraint(): void {
   const tableInfo = getDb().prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='trades'").get() as { sql: string } | undefined;
   if (!tableInfo || tableInfo.sql.includes('paper_reverted')) return;
 
-  // Recreate table with updated constraint
+  // Recreate table with updated constraint.
+  // Must use explicit column list because ensureColumn appends columns at end
+  // (different order than trades_new definition).
   getDb().exec(`
     CREATE TABLE IF NOT EXISTS trades_new (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -345,7 +347,21 @@ function migrateTradesCheckConstraint(): void {
       block_number INTEGER NOT NULL
     );
 
-    INSERT INTO trades_new SELECT * FROM trades;
+    INSERT INTO trades_new (
+      id, chain, timestamp, pair_id, route_type, route_source, fingerprint,
+      brain_score, brain_confidence, brain_decision, brain_regime,
+      route_decision_id, brain_policy_version, flash_amount, expected_pnl,
+      actual_pnl, gas_cost, flash_fee, tx_hash, status, detection_ms,
+      execution_ms, block_number
+    )
+    SELECT
+      id, chain, timestamp, pair_id, route_type, route_source, fingerprint,
+      brain_score, brain_confidence, brain_decision, brain_regime,
+      route_decision_id, brain_policy_version, flash_amount, expected_pnl,
+      actual_pnl, gas_cost, flash_fee, tx_hash, status, detection_ms,
+      execution_ms, block_number
+    FROM trades;
+
     DROP TABLE trades;
     ALTER TABLE trades_new RENAME TO trades;
 
