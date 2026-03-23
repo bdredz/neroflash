@@ -1,7 +1,7 @@
 # NeroFlash System Status
 
 > Current production state. Read this before any operational task.
-> Last updated: 2026-03-22
+> Last updated: 2026-03-23
 
 ---
 
@@ -11,11 +11,13 @@
 |-----------|--------|---------|
 | Base scanner | **Scanning (paper)** | 8 pools, WebSocket, contract deployed, paper trades flowing |
 | Arbitrum scanner | **Scanning** | 12 pools, WebSocket, paper mode, events flowing |
-| ZKsync scanner | **Disabled** | `enabled: false` in ChainConfig — set `enabled: true` to re-activate across all reporting/monitoring |
+| ZKsync scanner | **Intentionally stopped** | Requires low-activity nuance not priority now. DO NOT restart. Flag: `system_state.zksync_scanner_status` |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
 | Telegram control panel | **Overhauled** | 14+ commands, /golive & /gopaper added, incident tracking |
 | Dead man's switch | **Active** | 30s heartbeat, 5min threshold, auto-pause on failure |
-| Incidents table | **Active** | Structured issue tracking, auto-resolve on recovery |
+| Incidents table | **Active** | Structured issue tracking, auto-resolve on recovery, escalation on repeated re-opens |
+| Telegram logging | **Active** | `telegram_log` table — all outbound messages logged with category/severity/chain |
+| Trade data hardening | **Active** | Zero-trust: `paper_reverted` status, trade validation guards, sim revert alerts |
 | Log rotation | **Active** | pm2-logrotate: 10MB max, 5 rotations, compressed |
 | DB backup | **Active** | Daily cron, 7-day retention |
 | Smart contracts | **Base + Arbitrum DEPLOYED** | Both at `0xD1F1D2882a7022429845019f04441E9E628D989B` |
@@ -72,6 +74,8 @@ _No P1 issues._
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-23 | `9098899` | feat: Zero-trust trade data hardening — paper_reverted status, trade validation, sim revert alerts, query integrity |
+| 2026-03-22 | `f825430` | feat: Telegram message logging, incident escalation, phase-aware alert suppression, API key fix |
 | 2026-03-22 | — | feat: Arbitrum contract deployed, pre-deployment trades archived (48,718 → paper_archived) |
 | 2026-03-22 | `e09ac8b` | feat: Elite pause/kill system, deploy verification script, post-mortem |
 | 2026-03-22 | `bb0f0e7` | feat: Base contract deployed, /golive & /gopaper commands, enabled flag for chains |
