@@ -11,6 +11,7 @@ import { startFactoryMonitors } from './discovery/pool-factory-monitor';
 import { initTelegramBot, sendDailySummary, sendTradeAlert, sendHourlySummary } from './interface/telegram-bot';
 import { runHealthMonitor } from './monitoring/health-monitor';
 import { sendAuditReport } from './monitoring/data-auditor';
+import { runAndAlertTradeOpsAudit } from './monitoring/trade-ops-auditor';
 
 async function main() {
   logger.info('Starting NeroFlash Operations Agent...');
@@ -108,6 +109,13 @@ async function main() {
         }
       }
     }
+  }, 30 * 60 * 1000);
+
+  // Trade Ops Auditor: 30min interval — end-to-end trade pipeline integrity
+  setInterval(() => {
+    runAndAlertTradeOpsAudit().catch((err: unknown) => {
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Error in Trade Ops Auditor');
+    });
   }, 30 * 60 * 1000);
 
   // Ops Agent heartbeat: 30s interval — scanners check this for dead man's switch
