@@ -1,23 +1,23 @@
 {
-  "generatedAt": "2026-03-24T02:58:06.130Z",
+  "generatedAt": "2026-03-24T03:28:01.370Z",
   "date": "2026-03-24",
   "allTime": {
-    "total": 95137,
+    "total": 95204,
     "simPass": 3669,
-    "simReverted": 42750,
+    "simReverted": 42817,
     "liveWins": 0,
     "liveFail": 0,
-    "avgExpectedPnl": 70.2864,
+    "avgExpectedPnl": 70.2425,
     "avgActualPnl": null,
-    "totalGasCost": 1174.83,
-    "totalFlashFee": 2378425.0263
+    "totalGasCost": 1175.6913,
+    "totalFlashFee": 2379140.2596
   },
   "last24h": {
-    "total": 42750,
+    "total": 42540,
     "simPass": 0,
-    "simReverted": 42750,
+    "simReverted": 42540,
     "liveWins": 0,
-    "avgExpectedPnl": 72.3521,
+    "avgExpectedPnl": 72.4101,
     "simRevertRate": 1
   },
   "perChain": {
@@ -30,20 +30,20 @@
       "avgGasCost": 0.006879
     },
     "arbitrum": {
-      "total": 28784,
+      "total": 28574,
       "simPass": 0,
-      "simReverted": 28784,
+      "simReverted": 28574,
       "liveWins": 0,
-      "avgExpectedPnl": 73.6836,
-      "avgGasCost": 0.01532
+      "avgExpectedPnl": 73.7798,
+      "avgGasCost": 0.015342
     }
   },
   "byRouteType": [
     {
       "routeType": "direct",
-      "total": 42750,
+      "total": 42540,
       "wins": 0,
-      "avgExpectedPnl": 72.3521
+      "avgExpectedPnl": 72.4101
     }
   ],
   "topRevertFingerprints": [
@@ -91,26 +91,26 @@
   "brainStats": [
     {
       "brainRegime": "normal",
-      "total": 42226,
-      "avgScore": 0.1443,
+      "total": 42023,
+      "avgScore": 0.1455,
       "execDecisions": 0,
       "skipDecisions": 0
     },
     {
       "brainRegime": "fast_market",
-      "total": 524,
-      "avgScore": 0.1162,
+      "total": 517,
+      "avgScore": 0.1185,
       "execDecisions": 0,
       "skipDecisions": 0
     }
   ],
   "pipelineLatency": {
-    "avgMs": 57.39,
+    "avgMs": 57.66,
     "minMs": 18,
     "maxMs": 10244,
-    "sampleCount": 42750,
+    "sampleCount": 42540,
     "p50Ms": 52,
-    "p95Ms": 103
+    "p95Ms": 104
   },
   "pnlTrajectory7d": [
     {
@@ -153,7 +153,12 @@
     "quotedToSimPassRate": 0,
     "simToSubmitRate": null,
     "realizedNetDaily": 0,
-    "revertReasonDistribution": [],
+    "revertReasonDistribution": [
+      {
+        "code": "Error",
+        "count": 67
+      }
+    ],
     "staleRejectionRate": 0,
     "sizeBandEv": []
   }
