@@ -100,14 +100,15 @@ function checkTradeDataIntegrity(): AuditCheck {
   const db = getDb();
   const since = Math.floor(Date.now() / 1000) - WINDOW_30M;
 
-  // Zero-trust regression check: paper trades with actual_pnl=0 should now be paper_reverted
+  // Zero-trust: paper trades must always have actual_pnl=0 (no synthetic truth).
+  // Regression = paper trade with actual_pnl != 0, meaning synthetic profit leaked back in.
   const badRow = db.prepare(`
     SELECT COUNT(*) as count FROM trades
-    WHERE status = 'paper' AND actual_pnl = 0 AND timestamp >= ?
+    WHERE status = 'paper' AND actual_pnl != 0 AND timestamp >= ?
   `).get(since) as { count: number };
 
   if (badRow.count > 0) {
-    return { name: 'Trade data integrity', severity: 'CRITICAL', detail: `${badRow.count} paper trades with actual_pnl=0 (should be paper_reverted) — data regression`, value: badRow.count };
+    return { name: 'Trade data integrity', severity: 'CRITICAL', detail: `${badRow.count} paper trades with actual_pnl!=0 — synthetic truth leakage regression`, value: badRow.count };
   }
   return { name: 'Trade data integrity', severity: 'PASS', detail: 'No integrity violations' };
 }
@@ -171,14 +172,15 @@ function checkExpectedVsActualDrift(): AuditCheck {
   const db = getDb();
   const since = Math.floor(Date.now() / 1000) - WINDOW_30M;
 
-  // For sim-pass paper trades: how far is expected from actual?
+  // For sim-pass paper trades: how far is expected from simulated executable?
+  // Zero-trust: paper actual_pnl is always 0; use simulated_executable_pnl for drift analysis
   const row = db.prepare(`
     SELECT
       COUNT(*) as count,
-      AVG(ABS(expected_pnl - actual_pnl)) as avgDrift,
-      AVG(CASE WHEN expected_pnl != 0 THEN ABS(expected_pnl - actual_pnl) / ABS(expected_pnl) ELSE NULL END) as avgDriftPct
+      AVG(ABS(expected_pnl - simulated_executable_pnl)) as avgDrift,
+      AVG(CASE WHEN expected_pnl != 0 THEN ABS(expected_pnl - simulated_executable_pnl) / ABS(expected_pnl) ELSE NULL END) as avgDriftPct
     FROM trades
-    WHERE status = 'paper' AND actual_pnl != 0 AND expected_pnl != 0 AND timestamp >= ?
+    WHERE status = 'paper' AND simulated_executable_pnl IS NOT NULL AND expected_pnl != 0 AND timestamp >= ?
   `).get(since) as { count: number; avgDrift: number | null; avgDriftPct: number | null };
 
   if (row.count === 0) {

@@ -179,13 +179,14 @@ export function initTelegramBot(): Telegraf {
     const summary = db.prepare(`
       SELECT
         COUNT(*) as total,
-        SUM(CASE WHEN status IN ('success','paper') AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
-        SUM(CASE WHEN status IN ('success','paper') AND actual_pnl <= 0 THEN 1 ELSE 0 END) as losses,
+        SUM(CASE WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+        SUM(CASE WHEN status IN ('success', 'reverted', 'failed') AND actual_pnl <= 0 THEN 1 ELSE 0 END) as losses,
+        SUM(CASE WHEN status = 'paper' THEN 1 ELSE 0 END) as paperPasses,
         SUM(CASE WHEN status = 'paper_reverted' THEN 1 ELSE 0 END) as simReverts,
         SUM(CASE WHEN status = 'reverted' THEN 1 ELSE 0 END) as reverts,
-        SUM(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE 0 END) as grossProfit,
-        SUM(gas_cost) as totalGas,
-        SUM(actual_pnl) - SUM(gas_cost) - SUM(flash_fee) as netPnl
+        SUM(CASE WHEN status IN ('success', 'reverted', 'failed') AND actual_pnl > 0 THEN actual_pnl ELSE 0 END) as grossProfit,
+        SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN gas_cost ELSE 0 END) as totalGas,
+        SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl - gas_cost - flash_fee ELSE 0 END) as netPnl
       FROM trades
       WHERE timestamp >= ?
     `).get(since) as {
@@ -241,11 +242,11 @@ export function initTelegramBot(): Telegraf {
     const stats = db.prepare(`
       SELECT
         COUNT(*) as attempts,
-        SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
-        AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfitPerWin,
-        AVG(gas_cost) as avgGasPerAttempt,
-        MAX(actual_pnl) as bestTrade,
-        MIN(actual_pnl) as worstTrade
+        SUM(CASE WHEN status IN ('success', 'reverted', 'failed') AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+        AVG(CASE WHEN status IN ('success', 'reverted', 'failed') AND actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfitPerWin,
+        AVG(CASE WHEN status IN ('success', 'reverted', 'failed') THEN gas_cost ELSE NULL END) as avgGasPerAttempt,
+        MAX(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl ELSE NULL END) as bestTrade,
+        MIN(CASE WHEN status IN ('success', 'reverted', 'failed') THEN actual_pnl ELSE NULL END) as worstTrade
       FROM trades
       WHERE timestamp >= ?
     `).get(since) as {

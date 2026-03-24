@@ -394,11 +394,11 @@ async function handlePaperRoute(input: {
     input.runtimeHealth.recordRejection('simulation_reverted');
   }
 
-  // Zero-trust: sim-pass and sim-fail are distinct statuses.
-  // paper_reverted = simulation reverted (actual_pnl unknown, recorded as 0)
-  // paper = simulation passed (actual_pnl = profitability estimate)
+  // Zero-trust: paper mode never writes synthetic profit into actualPnl.
+  // paper_reverted = simulation reverted
+  // paper = simulation passed (use simulatedExecutablePnl for paper signal)
   const tradeStatus = simulation.success ? 'paper' as const : 'paper_reverted' as const;
-  const actualPnl = simulation.success ? input.profitabilityNetPnl : 0;
+  const actualPnl = 0; // Zero-trust: paper actualPnl is always 0; simulatedExecutablePnl carries the paper signal
   logTradeSafely(input.runtimeHealth, () => logTrade({
     chain: input.chain.name,
     route: input.route,

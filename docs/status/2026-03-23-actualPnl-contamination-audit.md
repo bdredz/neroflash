@@ -56,4 +56,12 @@
 
 ## Status
 
-**PENDING** — awaiting operator GO.
+**COMPLETED** — 2026-03-23
+
+### Remediation summary
+1. `route-processor.ts:401` — paper `actualPnl` set to 0 unconditionally (A1)
+2. `telegram-bot.ts:182-188,244-248` — `/trades` and `/stats` queries: added `status IN ('success','reverted','failed')` filters
+3. `trade-ops-auditor.ts:103-110` — regression check flipped: now detects `actual_pnl != 0` as leakage
+4. `trade-ops-auditor.ts:175-181` — drift check migrated from dead `actual_pnl` to `simulated_executable_pnl`
+5. `db.ts:854,859,862` — fingerprint stats: wins/realized/drift now explicit `final_action = 'accept_live'` filter
+6. Regression tests: `scanner/src/runtime/zero-trust-pnl.test.ts` — 7 tests covering all contamination vectors

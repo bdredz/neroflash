@@ -851,16 +851,16 @@ export function getFingerprintPerformanceRollups(
           ELSE 0
         END) AS paper_accepts_24h,
         SUM(CASE WHEN final_action = 'accept_live' THEN 1 ELSE 0 END) AS live_accepts_24h,
-        SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) AS wins_24h,
+        SUM(CASE WHEN final_action = 'accept_live' AND actual_pnl > 0 THEN 1 ELSE 0 END) AS wins_24h,
         SUM(CASE
           WHEN trade_status IN ('reverted', 'failed', 'paper_reverted', 'build_failed') THEN 1
           ELSE 0
         END) AS reverts_24h,
-        COALESCE(SUM(actual_pnl), 0) AS realized_pnl_24h,
+        COALESCE(SUM(CASE WHEN final_action = 'accept_live' THEN actual_pnl ELSE NULL END), 0) AS realized_pnl_24h,
         COALESCE(SUM(expected_profit_usd), 0) AS expected_pnl_24h,
         COALESCE(AVG(CASE
-          WHEN actual_pnl IS NULL THEN NULL
-          ELSE ABS(expected_profit_usd - actual_pnl)
+          WHEN final_action = 'accept_live' AND actual_pnl IS NOT NULL THEN ABS(expected_profit_usd - actual_pnl)
+          ELSE NULL
         END), 0) AS avg_drift_24h,
         COALESCE(AVG(brain_score), 0) AS avg_score_24h,
         COALESCE(AVG(score_confidence), 0) AS avg_confidence_24h,
