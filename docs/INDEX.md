@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-24 (Rev 4)
+> Last updated: 2026-03-24 (Rev 5)
 
 ## How to use this index
 
@@ -66,7 +66,7 @@ Read this file first. It tells you where everything is. Each section links to on
 |-----------|----------|
 | [kb/trade-execution/audits/](kb/trade-execution/audits/) | actualPnl contamination audit (Rev 3), Arbitrum quoter config, Base revert decoding, native quote audit |
 | [kb/trade-execution/evidence/](kb/trade-execution/evidence/) | Paper funnel + pre-ladder admission diagnostics (2026-03-24) |
-| [kb/trade-execution/milestones/](kb/trade-execution/milestones/) | Stage 1 C3 interim milestone, scale gate, stage exit criteria |
+| [kb/trade-execution/milestones/](kb/trade-execution/milestones/) | Stage 1 C3 interim milestone, scale gate, stage exit criteria, V1 live micro-size verification protocol (Node 8.2) |
 
 ## 8. Archive (historical, do not read unless specifically needed)
 
@@ -83,33 +83,6 @@ Read this file first. It tells you where everything is. Each section links to on
 
 ## Doc Library Protocol
 
-> Rules for keeping this library clean, parseable, and useful. Follow these every time you create, move, or remove a doc.
-
-### Naming Conventions
-
-| Category | Pattern | Example |
-|----------|---------|---------|
-| Status reports | `YYYY-MM-DD-{topic}.md` | `2026-03-20-system-audit.md` |
-| Plans (active) | `YYYY-MM-DD-{description}.md` | `2026-03-21-contract-deployment.md` |
-| Specs | `{FEATURE}_SPEC.md` (screaming snake) | `PROBABILITY_BRAIN_SPEC.md` |
-| Architecture refs | `{TOPIC}.md` (screaming snake) | `CHAINS.md`, `CONTRACTS.md` |
-
-### Where things go
-
-| Type | Directory | When to move |
-|------|-----------|-------------|
-| Living system state | `status/` | Changes frequently. Keep current, archive when superseded. |
-| Active implementation plans | `plans/active/` | Move to `plans/completed/` when work is done. |
-| System design docs | `specs/` | Rarely change. Only update when architecture changes. |
-| Codebase-level references | `docs/` root | `ARCHITECTURE.md`, `CHAINS.md`, `CONTRACTS.md` |
-| Outdated / historical | `archive/` | Anything no longer relevant to current work. |
-
-### Housekeeping Rules
-
-1. **Every new doc gets an INDEX.md entry.** No orphan files. If it's not linked here, it doesn't exist.
-2. **Status reports stack, don't overwrite.** Each audit/report gets its own dated file. `SYSTEM_STATUS.md` is the rolling summary — keep it current.
-3. **Plans move when done.** `plans/active/` → `plans/completed/` immediately after completion. Empty `active/` = clean state.
-4. **Archive aggressively.** If a doc hasn't been referenced in 2+ weeks, move it to `archive/`. Less noise = faster parsing.
-5. **Keep INDEX.md under 100 lines.** If it grows beyond that, you're over-documenting. Consolidate or archive.
-6. **One purpose per doc.** A doc should answer one question. If it answers three, split it.
-7. **Update `Last updated` timestamps.** Every doc header has a date. Update it when you edit the doc.
+> Naming: Status=`YYYY-MM-DD-{topic}.md`, Plans=`YYYY-MM-DD-{desc}.md`, Specs=`{FEATURE}_SPEC.md`, Arch=`{TOPIC}.md`
+> Placement: status/=living state, plans/active/→completed/ when done, specs/=design, archive/=outdated
+> Rules: Every doc gets an INDEX entry (no orphans). Status reports stack (never overwrite). Archive after 2wk inactive. INDEX ≤ 100 lines. One purpose per doc. Update timestamps on edit.
