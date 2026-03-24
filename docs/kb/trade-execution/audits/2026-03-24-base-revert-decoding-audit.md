@@ -51,6 +51,12 @@ Result: **all 6 pass** on the local worktree.
 
 The test file now loads the built decoder module from `dist/` during `test.before()`. That is the repo-valid path for this workspace because `scanner` compiles as CommonJS while the source test file is executed by Node in ESM reparsing mode.
 
+## Deployed Runtime Note
+
+Commit `e590f9d` is deployed, but the fresh post-restart Base runtime has not yet produced a new paper simulation revert from restarted PID `112258`.
+
+The last Base `UnknownSelector` DB rows at `2026-03-24 18:14:31` were emitted by pre-restart PID `104072`, so they are not admissible as post-patch live validation. A4 remains code-verified and test-verified, while fresh live-runtime validation remains pending the next Base simulation revert after restart.
+
 ## Files Changed
 
 - `scanner/src/execution/error-decoder.ts:77-84` — Regex now excludes Raw Call Arguments

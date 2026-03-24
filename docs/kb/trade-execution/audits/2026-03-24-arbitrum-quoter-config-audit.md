@@ -1,6 +1,6 @@
 # Base + Arbitrum Quoter Config Audit — 2026-03-24
 
-> Node A3 audit of active paper-flow router families against current local config and runtime ABI mapping.
+> Node A3 audit of active paper-flow router families against current config, runtime ABI mapping, and deployed-runtime visibility.
 > Status: **ACTIVE FAMILIES VERIFIED**
 
 ## Code Truth
@@ -70,3 +70,11 @@ The heuristic flash amount remains much larger than the ladder bands. That is a 
 - negative native economics
 - quote exceptions
 - stale/block drift invalidation
+
+## Deployed Runtime Note
+
+Fresh post-restart live runtime on commit `e590f9d` is not reaching native quoting:
+- Base: `directCandidatePairs=1`, `directProfitable=0`, `totalRoutes=0`
+- Arbitrum: `directCandidatePairs=3`, `directProfitable=0`, `totalRoutes=0`
+
+This means the active quoter mappings remain config-verified, but the live deployed runtime has not exercised the native-quoter path after restart. That is an A2 evidence halt, not an A3 config mismatch.

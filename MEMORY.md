@@ -222,16 +222,34 @@
 - A2 size-ladder logs now include `routeType`, `routeSource`, `routeFamily`, `routerAddresses`, and `quoteAttempted`
 - A4 decoder test harness now uses a repo-valid built-module load path and passes 6/6 locally
 - A3 quoter audit reconciled to current local config and local export evidence for active Base/Arbitrum families
-- Zero-trust status/evidence docs updated to local worktree truth; A2 remains evidence-blocked, A3/A4 verified
+- Zero-trust status/evidence docs updated to local worktree truth; A2 remained evidence-blocked, A3/A4 verified
 
 ### Decisions
-- Local worktree is the source of truth for zero-trust review until pushed
-- JSONL exports are more trustworthy than the local SQLite file for current zero-trust field evidence
-- A5 remains blocked until a fresh runtime cohort contains `size_ladder_band` events
+- Local worktree was the source of truth for zero-trust review before push/deploy
+- JSONL exports were more trustworthy than the local SQLite file for pre-deploy zero-trust field evidence
+- A5 stayed blocked until a fresh runtime cohort contained `size_ladder_band` events
 
 ### Gotchas
-- Fresh local Arbitrum scanner run produced `0` active pairs, so no post-patch band-event cohort exists in-repo yet
-- Historical exports prove heuristic-only paper reverts; they do not prove post-patch A2 band-level outcomes
+- Fresh local Arbitrum scanner run produced `0` active pairs, so no post-patch band-event cohort existed in-repo
+- Historical exports proved heuristic-only paper reverts; they did not prove post-patch A2 band-level outcomes
+
+## 2026-03-24 — A2 Live Runtime Halt
+
+### What changed
+- Deployed commit `e590f9d` to the VPS and restarted Base + Arbitrum paper scanners
+- Verified PM2 PIDs `112258` (Base) and `112259` (Arbitrum) online after restart
+- Captured fresh post-restart live runtime evidence from VPS logs and SQLite
+- Updated zero-trust evidence/status docs from deployed-runtime truth
+
+### Decisions
+- Treat post-restart live runtime as the only admissible A2 evidence cohort
+- Keep A2 in HALT because active pairs exist but `directProfitable=0` keeps `totalRoutes=0` and prevents the ladder from running
+- Do not open A5 until a fresh post-restart cohort reaches `size_ladder_band`
+
+### Gotchas
+- Arbitrum PM2 stdout log is `/home/ubuntu/logs/arb-scanner-out.log`, not `arbitrum-scanner-out.log`
+- The six trades at `18:14:30-31 UTC` were emitted by pre-restart PIDs and cannot prove post-patch ladder behavior
+- Base A4 fix is test-verified locally, but fresh post-restart live validation has not occurred because no new Base sim revert has been emitted by the restarted PID
 
 ---
 

@@ -1,139 +1,150 @@
-# Paper Funnel Diagnostic — 2026-03-24 (Rev 3)
+# Paper Funnel Diagnostic — 2026-03-24 (Rev 4)
 
-> Local-repo truth diagnostic for A2-A4 second inspection.
-> Classification: **HEURISTIC_ONLY_EXPORTS__NO_FRESH_A2_BAND_EVENTS**
+> Deployed-runtime truth diagnostic for A2-A4 second inspection.
+> Classification: **DEPLOYED__POST_RESTART_PRE_LADDER_BLOCK**
 
 ## Atomic Node Map
 
 ```
-A1 [PASS] — Zero-trust contamination removal (actualPnl=0 on all 6,768 paper trades)
-A2 [CURRENT] — per-band info logging added locally; no fresh band-event cohort captured in repo
-A3 [PASS] — active Base/Arbitrum quoter families reconciled against local config + exports
-A4 [PASS] — Base revert decoding fix verified by 6 passing source tests
-B1 [PASS] — V1 scope lock enforced (only approved routes flow)
-B2 [PASS] — Brain evaluation running, accept_paper decisions logged
-C1 [PASS] — historical cohorts still show 100% sim revert in exported paper data
-C2 [PASS] — local status/audit docs updated to remove stale claims
-C3 [HALT] — cannot distinguish quote failure vs negative economics from repo-local runtime evidence yet
+A1 [PASS] — Zero-trust contamination removal
+A2 [HALT] — deployed scanners online; post-restart live runtime is not reaching the size ladder
+A3 [PASS] — active Base/Arbitrum quoter families reconciled against current config + runtime mapping
+A4 [PASS] — Base revert decoding fix verified by tests; fresh post-restart Base runtime not yet exercised
+B1 [PASS] — V1 scope lock enforced
+B2 [PASS] — Brain evaluation pipeline remains active
+C1 [PASS] — last pre-restart paper cohort still shows heuristic-only simulation reverts
+C2 [PASS] — docs reconciled to deployed runtime truth
+C3 [HALT] — live runtime cannot classify ladder outcomes because the ladder is not being reached
 ```
 
-## Primary Local Cohort
+## Deployment + Runtime Verification
 
-Primary source: `data/trades/2026-03-24.jsonl`
+Deployment:
+- commit: `e590f9d`
+- push: `main`
+- VPS deploy command completed: `git pull && npm run build && pm2 restart all`
+- PM2 verification: `base-scanner`, `arbitrum-scanner`, `ops-agent` all `online`
+- post-restart PIDs:
+  - Base: `112258`
+  - Arbitrum: `112259`
 
-- `67` trades
-- window: `2026-03-24T03:12:20Z` -> `2026-03-24T03:13:52Z`
-- chain: `arbitrum`
-- routeType: `direct`
-- routeSource: `onchain_direct`
+Active pairs observed post-restart:
+- Base: `directCandidatePairs=1`
+- Arbitrum: `directCandidatePairs=3`
+
+Fresh post-restart ladder observation:
+- `grep 'size_ladder_' /home/ubuntu/logs/base-scanner-out.log` -> no lines
+- `grep 'size_ladder_' /home/ubuntu/logs/arb-scanner-out.log` -> no lines
+
+## Fresh Live Cohorts
+
+### 1. Last pre-restart paper trades
+
+Fresh DB rows at the restart boundary:
+- `2026-03-24 18:14:30` Arbitrum, old PID family `104073`
+- `2026-03-24 18:14:31` Base, old PID family `104072`
+
+Observed:
+- `6` trades total
 - status: `paper_reverted`
 - quoteProvenance: `heuristic`
-- selectedSizeBandUsd: `null` for all `67`
-- quotedExpectedPnl: `null` for all `67`
-- revertReasonText: `Error(Too little received)` for all `67`
+- selectedSizeBandUsd: `null`
+- quotedExpectedPnl: `null`
+- revert reason codes:
+  - Arbitrum: `Error`
+  - Base: `UnknownSelector`
 
-Supporting export: `data/trades/2026-03-23.jsonl`
+This cohort proves paper trades were still flowing up to the restart boundary, but it does not prove post-patch ladder behavior because those rows were emitted by pre-restart PIDs.
 
-- `43,081` trades
-- `29,002` arbitrum
-- `14,079` base
+### 2. Post-restart live runtime
 
-## Fresh Local Runtime Sample (Post-A2 Patch)
-
-Command run:
-
-```bash
-node scanner/dist/index.js --chain arbitrum --paper
-```
-
-Hard-stopped after ~45s.
-
-Observed output:
-- `No active pairs found for chain — scanner will run but cannot log linked trades`
-- `pools=0`
-- scanner started in paper mode
+Observed from live logs after PM2 restart:
+- Base (`112258`):
+  - `directCandidatePairs=1`
+  - `directProfitable=0`
+  - `totalRoutes=0`
+- Arbitrum (`112259`):
+  - `directCandidatePairs=3`
+  - `directProfitable=0`
+  - `totalRoutes=0`
 
 Result:
-- **No fresh `size_ladder_band` or `size_ladder_result` events were emitted in the local runtime sample**
-- This means the repo now contains **A2 instrumentation code**, but **not yet a post-patch band-event cohort**
+- scanners are online
+- active pairs exist
+- no routes are reaching `processRouteCandidate()` post-restart
+- therefore no `size_ladder_band` or `size_ladder_result` events are emitted
 
-## Candidate Funnel Truth Table (Repo-Local Evidence)
+## Candidate Funnel Truth Table
 
-| Funnel Stage | Latest local export | Supporting prior export | Evidence |
+| Funnel Stage | Fresh deployed runtime | Supporting evidence | Evidence |
 |---|---|---|---|
-| Candidate trades present | YES (`67`) | YES (`43,081`) | JSONL exports |
-| Route family observed | `direct / onchain_direct` | same | JSONL exports |
-| Heuristic provenance | YES (`67/67`) | YES in observed cohorts | JSONL exports |
-| Native quote upgrade observed | **NO** (`0/67`) | **NO** in export fields reviewed | `quoteProvenance`, `selectedSizeBandUsd` |
-| Positive size band observed | **NO** (`0/67`) | **NO** in export fields reviewed | `selectedSizeBandUsd = null` |
-| Sim pass observed | **NO** (`0/67`) | **NO** in export fields reviewed | `status` |
-| Sim revert observed | **YES** (`67/67`) | YES | `status = paper_reverted` |
-| Truthful failure reason observed | YES (`Too little received`) | Arbitrum yes; Base historical docs only | JSONL + prior audits |
-| Fresh A2 band-event logs observed | **NO** | **NO** | local runtime sample had `0` active pairs |
+| Active pairs observed | YES | Base + Arbitrum live logs | `directCandidatePairs > 0` |
+| Route family observed | `direct / onchain_direct` | restart-boundary trades + live summaries | scanner logs + DB |
+| Direct profitable routes observed post-restart | **NO** | both chains | `directProfitable = 0` |
+| Routes passed to route processor post-restart | **NO** | both chains | `totalRoutes = 0` |
+| Fresh A2 band-event logs observed | **NO** | both chains | live log grep |
+| Native quote upgrade observed post-restart | **NO OBSERVED** | no route processor entry | no `size_ladder_result` |
+| Sim pass observed post-restart | **NO** | no fresh post-restart trades | DB |
+| Sim revert observed at restart boundary | YES (`6/6`) | old PID cohort only | DB + logs |
+| Truthful failure reason observed post-restart | **UNKNOWN** | ladder not reached | HALT |
 
 ## Stage 1 Success Criteria
 
 | Criterion | Required | Current | Met |
 |---|---|---|---|
-| ≥1 trade with status=paper | YES | **0** | NO |
-| ≥1 trade with quote_provenance=native | YES | **0** | NO |
-| ≥1 trade with selected_size_band_usd>0 | YES | **0** | NO |
+| >=1 post-restart ladder band event | YES | **0** | NO |
+| >=1 post-restart route with `quote_provenance = native` | YES | **0** | NO |
+| >=1 post-restart trade with `selected_size_band_usd > 0` | YES | **0** | NO |
 
 **Stage 1: NOT MET (0/3 criteria)**
 
 ## What A2 Now Proves
 
-- `scanner/src/core/size-ladder.ts` now emits `size_ladder_band` at info level with:
-  - `chain`
-  - `routeType`
-  - `routeSource`
-  - `routeFamily`
-  - `routerAddresses`
-  - `dexFamilies`
-  - `bandUsd`
-  - `quoteAttempted`
-  - `quoteSuccess`
-  - `quoteError`
-  - `quotedOutputWei`
-  - `grossProfitUsd`
-  - `gasCostUsd`
-  - `flashFeeUsd`
-  - `netEstimateUsd`
-  - rejection/profitability reason
-- `size_ladder_result` now emits summary counts for quoted / failed / capped / positive bands
+- `scanner/src/core/size-ladder.ts` is deployed with per-band info logging
+- the deployed scanners are online and actively scanning
+- the current live post-restart market is not producing profitable direct routes at the heuristic flash amount on Base or Arbitrum
 
 ## What A2 Still Does Not Prove
 
-- The local repo still lacks a fresh runtime cohort containing `size_ladder_band` events
-- Therefore repo-local evidence still cannot answer:
+- no fresh post-restart runtime cohort contains `size_ladder_band`
+- therefore live-runtime evidence still cannot answer:
   - quote succeeded but net was negative
   - quote threw
-  - quote succeeded then stale/block drift invalidated it
+  - quote succeeded then stale or block drift invalidated it
 
-## Required Answers (Updated)
+## Required Answers
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Size ladder instrumented locally? | YES | code review |
-| Fresh band-event cohort captured locally? | **NO** | 45s local run had `0` active pairs |
-| Any native quotes succeed in repo-local runtime sample? | **UNKNOWN** | no band events emitted |
-| Any positive size bands in latest export? | **NO** | `selectedSizeBandUsd = null` for `67/67` |
-| Any routes upgrade to native in latest export? | **NO** | `quoteProvenance = heuristic` for `67/67` |
-| Can repo-local evidence distinguish quote failure vs negative economics? | **NO** | HALT condition remains active |
-| Is failure reason truthful for latest local export? | YES | `Error(Too little received)` for `67/67` |
+| Patch deployed to live runtime? | YES | PM2 restart + commit `e590f9d` |
+| Scanners restarted successfully? | YES | PIDs `112258` / `112259` online |
+| Active pairs observed post-restart? | YES | `directCandidatePairs > 0` on both chains |
+| Fresh band-event cohort captured post-restart? | **NO** | no `size_ladder_*` lines |
+| Any native quotes succeed in deployed runtime sample? | **UNKNOWN** | ladder not reached |
+| Any positive size bands post-restart? | **UNKNOWN** | ladder not reached |
+| Any routes upgrade to native post-restart? | **NO OBSERVED** | no `size_ladder_result` |
+| Can live-runtime evidence distinguish quote failure vs negative economics inside the ladder? | **NO** | HALT condition remains active |
+| Is the immediate post-restart blocker visible? | YES | `directProfitable=0`, `totalRoutes=0` |
 
 ## Primary Classification
 
-### **HALT: INSUFFICIENT_FRESH_A2_RUNTIME_EVIDENCE**
+### **HALT: POST_RESTART_PRE_LADDER_NEGATIVE_ECONOMICS**
 
-The local repo now contains the correct A2 logging contract, but there is still no fresh repo-local runtime cohort showing those fields in action. The latest export remains purely heuristic-provenance paper reverts, and the fresh local scanner run found no active pairs.
+The patch is deployed and the scanners are live, but the fresh post-restart runtime is not producing profitable routes to feed into `processRouteCandidate()`. On both chains, live summaries show active pairs with `directCandidatePairs > 0` and `directProfitable = 0`, which keeps `totalRoutes = 0` and prevents the size ladder from running at all.
+
+This is closest to a negative-economics class, but it is a pre-ladder block. The required A2 ladder classification buckets remain unproven because no fresh route has entered the ladder.
 
 ## Next Surgical Action
 
-Capture a fresh local or VPS runtime cohort containing `size_ladder_band` / `size_ladder_result` events, then classify:
-- no positive band
-- quote exception
-- stale quote
-- block drift
+Do not open A5 yet.
 
-Until that cohort exists, A5 must remain blocked.
+Next live-runtime action:
+- capture a fresh post-restart cohort where `totalRoutes > 0`, or
+- explicitly prove that the current live market no longer produces any profitable direct routes at the heuristic flash amount
+
+Only after the ladder is actually exercised can A2 classify:
+- `QUOTE_FAILURE`
+- `NEGATIVE_ECONOMICS`
+- `STALE_QUOTE`
+- `BLOCK_DRIFT`
+- `MULTI_FACTOR`

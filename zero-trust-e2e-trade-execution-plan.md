@@ -21,10 +21,11 @@
 - Replace with simulatedExecutablePnl for paper, realizedPnl for live
 - Regression tests
 
-### Node A2: Instrument size ladder at info level [CURRENT]
+### Node A2: Instrument size ladder at info level [HALT]
 - Per-band logging: chain, route family, DEX, band USD, quote result, output, profit, reason
-- Local code now includes: routeType, routeSource, routeFamily, routerAddresses, quoteAttempted
-- Fresh runtime band-event evidence still required before A5
+- Deployed code now includes: routeType, routeSource, routeFamily, routerAddresses, quoteAttempted
+- Live post-restart runtime sees active pairs, but `directProfitable=0` and `totalRoutes=0` on Base + Arbitrum
+- Fresh runtime band-event evidence is still required before A5
 
 ### Node A3: Verify active quoter config (Base + Arbitrum) [COMPLETED]
 - Router address, DEX type, quoter family, quoter address, ABI match
@@ -45,3 +46,4 @@
 - Cannot distinguish quote failure from negative economics
 - Unresolved Base revert decoding
 - Downstream consumer cannot be safely migrated off paper actualPnl
+- No profitable routes reaching the ladder in live post-restart runtime

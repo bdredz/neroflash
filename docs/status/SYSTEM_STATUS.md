@@ -9,8 +9,8 @@
 
 | Component | Status | Details |
 |-----------|--------|---------|
-| Base scanner | **Scanning (paper)** | 8 pools, WebSocket, contract deployed, paper trades flowing |
-| Arbitrum scanner | **Scanning** | 12 pools, WebSocket, paper mode, events flowing |
+| Base scanner | **Scanning (paper)** | Deployed commit `e590f9d`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
+| Arbitrum scanner | **Scanning (paper)** | Deployed commit `e590f9d`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
 | ZKsync scanner | **Intentionally stopped** | Requires low-activity nuance not priority now. DO NOT restart. Flag: `system_state.zksync_scanner_status` |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
 | Telegram control panel | **Overhauled** | 14+ commands, /golive & /gopaper added, incident tracking |
@@ -49,7 +49,9 @@ _No P0 issues. Base contract deployed 2026-03-22._
 
 ### P1 — Degraded
 
-_No P1 issues._
+| Issue | Impact | Fix |
+|-------|--------|-----|
+| A2 live runtime pre-ladder block | Fresh post-restart scanners see active pairs but no profitable direct routes, so size-ladder evidence is still missing | Capture or induce a fresh runtime cohort where `totalRoutes > 0`, then classify ladder outcome truthfully |
 
 ### P2 — Expected / Self-Healing
 
@@ -74,6 +76,7 @@ _No P1 issues._
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-24 | `e590f9d` | fix: align zero-trust A2-A4 repo truth; deployed to VPS, scanners restarted, A2 still halted pre-ladder |
 | 2026-03-23 | `9098899` | feat: Zero-trust trade data hardening — paper_reverted status, trade validation, sim revert alerts, query integrity |
 | 2026-03-22 | `f825430` | feat: Telegram message logging, incident escalation, phase-aware alert suppression, API key fix |
 | 2026-03-22 | — | feat: Arbitrum contract deployed, pre-deployment trades archived (48,718 → paper_archived) |
@@ -86,9 +89,9 @@ _No P1 issues._
 
 ## What's Actually Working
 
-- Base + Arbitrum scanners online, receiving pool events, evaluating routes (6,768+ paper trades)
+- Base + Arbitrum scanners online, receiving pool events, and detecting active pairs in live paper mode
 - Zero-trust PnL field contract enforced: actualPnl=0 for paper, simulatedExecutablePnl for paper signal, realizedPnl for live net
-- Size ladder per-band info logging is present in the local worktree; fresh in-repo band-event evidence is not yet captured
+- Size ladder per-band info logging is deployed, but fresh post-restart live runtime is not reaching the ladder
 - Camelot Algebra quoter address corrected in local config; active observed families verified as UniV3 Base/Arbitrum
 - Base revert decoding fixed — UnknownSelector misparse eliminated
 - 18 zero-trust source tests pass locally (12 PnL + 6 revert decoder)
@@ -108,13 +111,13 @@ Plan: `zero-trust-e2e-trade-execution-plan.md` (repo root)
 | Node | Status | Summary |
 |------|--------|---------|
 | A1 | **COMPLETE** | Paper actualPnl decontamination — 14 consumers fixed across 3 revisions, 12 regression tests, zero silent fallbacks |
-| A2 | **CURRENT** | Per-band info logging expanded in local code; fresh band-event runtime cohort still missing |
+| A2 | **HALT** | Patch deployed; fresh post-restart live runtime has active pairs but `directProfitable=0`, so no route reaches the ladder |
 | A3 | **COMPLETE** | Active observed Base + Arbitrum families verified against current config and runtime ABI mapping |
 | A4 | **COMPLETE** | Base revert decoding fixed — strips Raw Call Arguments block before selector extraction |
 | A5 | **PENDING** | Stage 1 funnel truth report |
 
 ## Next Steps
 
-1. **A2 evidence** — capture a fresh runtime cohort containing `size_ladder_band` / `size_ladder_result`
-2. **A5** — build Stage 1 funnel truth report from fresh band-event evidence
-3. **Go live** — only after Stage 1 criteria are actually met
+1. **A2 live truth** — capture a fresh post-restart runtime cohort where `totalRoutes > 0`
+2. **A2 classification** — once the ladder fires, classify quote failure vs negative economics vs stale/block drift
+3. **A5** — only after live ladder evidence exists
