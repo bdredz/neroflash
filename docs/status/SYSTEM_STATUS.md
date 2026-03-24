@@ -51,7 +51,7 @@ _No P0 issues. Base contract deployed 2026-03-22._
 
 | Issue | Impact | Fix |
 |-------|--------|-----|
-| A2 pre-ladder no-edge block | Fresh post-restart scanners see active pairs, but A4.5 native spot checks confirm sampled direct candidates remain negative before the ladder | Keep A2 halted; run A5 bounded paper-only economics tuning to attempt truthful funnel re-entry |
+| A2/A5 economics block | Ladder reached intermittently (1,373 band events pre-restart) but ALL bands negative; A5 $5k cohort proved loss is proportional (~1.29%) — flash amount is not the variable | Operator decision needed: wait for market dislocation, expand pair universe, or analyze pool fee tiers |
 | VPS git HEAD drift | Trade exporter + snapshot builder auto-commit `data/` to VPS git, causing VPS HEAD to diverge from origin/main within seconds of every deploy | Root cause: `agent/src/monitoring/trade-exporter.ts:163-165` and `snapshot-builder.ts:277-284`. Fix options: (1) write data outside repo, (2) gitignore data/ on VPS, (3) stop git-committing exports |
 
 ### P2 — Expected / Self-Healing
@@ -118,11 +118,13 @@ Plan: `zero-trust-e2e-trade-execution-plan.md` (repo root)
 | A3 | **COMPLETE** | Active observed Base + Arbitrum families verified against current config and runtime ABI mapping |
 | A4 | **COMPLETE** | Base revert decoding fixed — strips Raw Call Arguments block before selector extraction |
 | A4.5 | **COMPLETE** | Pre-ladder admission diagnostic proved sampled direct candidates stay negative under both heuristic and native quotes |
-| A5 | **CURRENT** | Bounded paper-only economics tuning to truthfully re-enter the funnel without widening live scope |
-| Stage 2 | **BLOCKED** | No live progression until A5 proves routes can reach ladder, obtain native provenance, and attempt exact sim |
+| A5 | **COMPLETE** | $5k cohort experiment: `NO_CHANGE_PRE_LADDER` — round-trip loss proportional (~1.29%) at all flash sizes; flash amount is not the controlling variable |
+| Stage 2 | **BLOCKED** | Economics question escalated to operator — flash amount exhausted, need strategy decision on pair universe or market timing |
 
 ## Next Steps
 
-1. **A5 lane 1** — run one-variable paper-only flash-amount tuning, because pre-ladder admission is controlled by `FLASH_AMOUNT_USD` / contract cap rather than post-admission ladder bands
-2. **A5 lane 2** — only if lane 1 yields admitted routes; then inspect `MIN_PROFIT_USD` and other post-admission economics gates
-3. **A2 re-open** — only after a bounded paper cohort emits fresh `size_ladder_band` / `size_ladder_result`
+1. **Operator decision required** — A5 flash-amount variable exhausted; round-trip loss proportional at all sizes; three options:
+   - (a) Keep scanners running, wait for market dislocation windows to produce positive ladder bands
+   - (b) Bounded pair-universe expansion — test whether other pool pairs have better round-trip economics
+   - (c) Pool fee-tier analysis — determine if the ~1.29% round-trip cost is inherent or if lower-fee pools exist
+2. **A2 re-open** — only after a strategy decision produces a route with a positive ladder band
