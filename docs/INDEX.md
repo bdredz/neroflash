@@ -18,6 +18,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [status/2026-03-22-postmortem-system-paused.md](status/2026-03-22-postmortem-system-paused.md) | Post-mortem: 58-hour system pause incident, root cause, corrective actions | Understanding what went wrong and preventive measures |
 | [status/2026-03-23-e2e-trade-execution-analysis.md](status/2026-03-23-e2e-trade-execution-analysis.md) | Zero-trust E2E trade pipeline verification: processes, scanners, trades, DB integrity | Verifying trade system health after major updates |
 | [status/2026-03-23-zero-trust-e2e-verification.md](status/2026-03-23-zero-trust-e2e-verification.md) | Zero-trust implementation verification: all 18 nodes (0.1–8.2) verified complete | Confirming spec implementation status |
+| [status/2026-03-23-actualPnl-contamination-audit.md](status/2026-03-23-actualPnl-contamination-audit.md) | Every downstream consumer of actualPnl mapped: HIGH/MEDIUM/LOW risk + surgical fix | Before decontaminating actualPnl in paper mode |
 
 ## 2. Specifications (read for understanding system design)
 
