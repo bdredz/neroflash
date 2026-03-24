@@ -251,6 +251,24 @@
 - The six trades at `18:14:30-31 UTC` were emitted by pre-restart PIDs and cannot prove post-patch ladder behavior
 - Base A4 fix is test-verified locally, but fresh post-restart live validation has not occurred because no new Base sim revert has been emitted by the restarted PID
 
+## 2026-03-24 — A4.5 Pre-Ladder Admission Diagnostic
+
+### What changed
+- Added `pre_ladder_direct_rejected` logging and expanded direct-route rejection counters in `route-finder`
+- Added bounded paper-only native spot checks for near-zero rejected direct candidates
+- Deployed A4.5 instrumentation to the VPS and captured fresh Base + Arbitrum live-runtime evidence
+- Wrote a dedicated pre-ladder admission evidence doc and updated control docs/index
+
+### Decisions
+- Classify the sampled live state as `TRUE_NO_EDGE_PRE_LADDER`, not as a quote-layer failure
+- Keep A2 halted because the ladder still does not run
+- Route the next node toward bounded paper-only economics tuning, not quoter plumbing
+
+### Gotchas
+- Base generated far more repeated reject events than Arbitrum in the same sample window, so future evidence extraction should aggregate by pair and direction, not raw line count alone
+- Arbitrum heuristic outputs were materially more optimistic than native quotes, but both remained negative
+- VPS deployment had to use cherry-pick because `/home/ubuntu` `main` contains local data-export commits and cannot be plain-pulled deterministically
+
 ---
 
 ## Key Files Reference

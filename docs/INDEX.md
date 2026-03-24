@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-24 (Rev 2)
+> Last updated: 2026-03-24 (Rev 3)
 
 ## How to use this index
 
@@ -50,7 +50,7 @@ Read this file first. It tells you where everything is. Each section links to on
 
 | Document | Purpose | Status |
 |----------|---------|--------|
-| [/zero-trust-e2e-trade-execution-plan.md](../zero-trust-e2e-trade-execution-plan.md) | Zero-trust E2E execution plan — A1-A5 nodes, halt conditions, success anchor | A1/A3/A4 complete, A2 current, A5 pending |
+| [/zero-trust-e2e-trade-execution-plan.md](../zero-trust-e2e-trade-execution-plan.md) | Zero-trust E2E execution plan — A1-A5 nodes, halt conditions, success anchor | A1/A3/A4/A4.5 complete, A2 halt, A5 blocked |
 
 ## 6. Completed Plans
 
@@ -65,7 +65,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | Directory | Contents |
 |-----------|----------|
 | [kb/trade-execution/audits/](kb/trade-execution/audits/) | actualPnl contamination audit (Rev 3), Arbitrum quoter config, Base revert decoding, native quote audit |
-| [kb/trade-execution/evidence/](kb/trade-execution/evidence/) | Paper funnel diagnostics (2026-03-24) |
+| [kb/trade-execution/evidence/](kb/trade-execution/evidence/) | Paper funnel + pre-ladder admission diagnostics (2026-03-24) |
 | [kb/trade-execution/milestones/](kb/trade-execution/milestones/) | Stage 1 C3 interim milestone, scale gate, stage exit criteria |
 
 ## 8. Archive (historical, do not read unless specifically needed)

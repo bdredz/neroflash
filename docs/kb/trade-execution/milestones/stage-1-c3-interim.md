@@ -1,7 +1,7 @@
 # Stage 1 — Node C3 Interim Milestone
 
 > Date: 2026-03-24
-> Status: **A2 DEPLOYED — LIVE RUNTIME HALT BEFORE SIZE LADDER**
+> Status: **A2 DEPLOYED — A4.5 PROVES TRUE_NO_EDGE_PRE_LADDER ON SAMPLED LIVE DIRECT CANDIDATES**
 
 ## Atomic Node Map
 
@@ -10,6 +10,7 @@ A1 [COMPLETE] — Zero-trust contamination removal
 A2 [HALT]     — deployed scanners online; post-restart runtime is not reaching the size ladder
 A3 [COMPLETE] — active Base/Arbitrum router families verified against current config and runtime mapping
 A4 [COMPLETE] — Base revert decoder fixed and verified by 6 tests
+A4.5 [COMPLETE] — native spot checks confirm sampled pre-ladder rejects stay negative
 B1 [COMPLETE] — V1 scope lock enforcement
 B2 [COMPLETE] — Brain evaluation pipeline
 C1 [COMPLETE] — restart-boundary paper cohorts still logged
@@ -21,13 +22,14 @@ C3 [HALT]     — no fresh post-restart `size_ladder_band` sample yet
 
 ### **HALT: live runtime is blocked before the ladder**
 
-Commit `e590f9d` is deployed and both scanners restarted successfully. Fresh post-restart live logs show active pairs on both chains, but `directProfitable = 0` and `totalRoutes = 0`, so no route is entering `processRouteCandidate()` and no `size_ladder_band` events are emitted.
+Commit `96821b0` is deployed and both scanners restarted successfully. Fresh post-restart live logs show active pairs on both chains, but `directProfitable = 0` and `totalRoutes = 0`. The new A4.5 native spot checks on sampled near-zero rejects also stay negative, so the current live state is a true pre-ladder no-edge condition, not a hidden quote-layer miss.
 
 ## Evidence Artifacts
 
 | Document | Path |
 |---|---|
 | Funnel diagnostic | `evidence/2026-03-24-paper-funnel-diagnostic.md` |
+| Pre-ladder diagnostic | `evidence/2026-03-24-pre-ladder-admission-diagnostic.md` |
 | Quoter config audit | `audits/2026-03-24-arbitrum-quoter-config-audit.md` |
 | Base revert audit | `audits/2026-03-24-base-revert-decoding-audit.md` |
 | This milestone | `milestones/stage-1-c3-interim.md` |
@@ -39,20 +41,21 @@ Commit `e590f9d` is deployed and both scanners restarted successfully. Fresh pos
    - Base `directCandidatePairs=1`
    - Arbitrum `directCandidatePairs=3`
 3. Fresh post-restart live logs also show `directProfitable=0` and `totalRoutes=0` on both chains
-4. Fresh post-restart live log grep shows `0` `size_ladder_band` and `0` `size_ladder_result` events
-5. The last pre-restart DB cohort still shows `6` heuristic-only `paper_reverted` trades at the restart boundary
-6. A3 config verification and A4 decoder tests remain valid; the A2 blocker is runtime, not code
+4. Fresh post-restart live log grep still shows `0` `size_ladder_band` and `0` `size_ladder_result` events
+5. A4.5 native spot checks on sampled Base + Arbitrum near-zero rejects remain negative
+6. The last pre-restart DB cohort still shows `6` heuristic-only `paper_reverted` trades at the restart boundary
+7. A3 config verification and A4 decoder tests remain valid; the current blocker is economics, not quoter plumbing
 
 ## What We Don't Know (Visibility Gaps)
 
-1. Whether any fresh post-restart route can reach the size ladder
-2. Whether native quote attempts now fail or simply never execute
-3. Whether stale quote or block drift appears once the ladder is exercised
-4. Whether the live market has fully lost direct-route edge at the heuristic flash amount
+1. Whether a bounded paper-only flash-size adjustment can move any sampled direct route positive
+2. Whether edge exists only outside the current heuristic flash amount
+3. Whether stale quote or block drift appears once the ladder is eventually exercised
+4. Whether any non-direct V1-approved family behaves differently under the same bounded economics test
 
 ## Next Surgical Action
 
-Collect one post-restart runtime cohort where `totalRoutes > 0` and the ladder is actually exercised. Until that exists, the operator should treat A2 as deployed but blocked before quote classification.
+Open a bounded paper-only economics tuning node. Until that produces `totalRoutes > 0`, the operator should treat A2 as halted before quote classification.
 
 ## Stage 1 Completion Criteria
 

@@ -3,6 +3,8 @@
 > Deployed-runtime truth diagnostic for A2-A4 second inspection.
 > Classification: **DEPLOYED__POST_RESTART_PRE_LADDER_BLOCK**
 
+Superseded in precision by `2026-03-24-pre-ladder-admission-diagnostic.md`, which proves sampled live direct candidates remain negative under both heuristic and native quotes.
+
 ## Atomic Node Map
 
 ```

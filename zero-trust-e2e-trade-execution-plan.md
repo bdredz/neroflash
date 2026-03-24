@@ -36,6 +36,12 @@
 - Prevent execute() selector misparse
 - Test coverage
 
+### Node A4.5: Diagnose pre-ladder route admission [COMPLETED]
+- Added `pre_ladder_direct_rejected` and `pre_ladder_native_audit`
+- Fresh live runtime shows both Base and Arbitrum direct candidates are rejected on `secondOutput <= flashAmount`
+- Bounded paper-only native spot checks confirm the same negative sign on sampled near-zero rejects
+- Classification: `TRUE_NO_EDGE_PRE_LADDER`
+
 ### Node A5: Build Stage 1 funnel truth report [PENDING / BLOCKED]
 - Continuous funnel counts from candidate → native → sim → result
 
