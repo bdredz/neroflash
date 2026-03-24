@@ -216,6 +216,23 @@
 [2026-03-17] NOTE: Architecture: PoolMonitor -> PriceRegistry -> RouteFinder/Profitability -> TxBuilder/TxSubmitter -> TradeLogger/shared DB
 ```
 
+## 2026-03-24 — Zero-Trust A2-A4 Alignment
+
+### What changed
+- A2 size-ladder logs now include `routeType`, `routeSource`, `routeFamily`, `routerAddresses`, and `quoteAttempted`
+- A4 decoder test harness now uses a repo-valid built-module load path and passes 6/6 locally
+- A3 quoter audit reconciled to current local config and local export evidence for active Base/Arbitrum families
+- Zero-trust status/evidence docs updated to local worktree truth; A2 remains evidence-blocked, A3/A4 verified
+
+### Decisions
+- Local worktree is the source of truth for zero-trust review until pushed
+- JSONL exports are more trustworthy than the local SQLite file for current zero-trust field evidence
+- A5 remains blocked until a fresh runtime cohort contains `size_ladder_band` events
+
+### Gotchas
+- Fresh local Arbitrum scanner run produced `0` active pairs, so no post-patch band-event cohort exists in-repo yet
+- Historical exports prove heuristic-only paper reverts; they do not prove post-patch A2 band-level outcomes
+
 ---
 
 ## Key Files Reference

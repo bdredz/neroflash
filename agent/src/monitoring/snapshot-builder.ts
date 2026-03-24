@@ -61,13 +61,18 @@ function computeV1MilestoneMetrics(db: ReturnType<typeof getDb>, cutoff24h: numb
   // Prefers split provenance fields when available, falls back to legacy fields.
   const pnlRow = db.prepare(`
     SELECT ROUND(COALESCE(SUM(
-      COALESCE(realized_pnl, actual_pnl)
+      realized_pnl
       - COALESCE(gas_cost_realized, gas_cost)
       - COALESCE(flash_fee_realized, flash_fee)
-    ), 0), 6) as realizedNet
+    ), 0), 6) as realizedNet,
+    SUM(CASE WHEN status = 'success' AND realized_pnl IS NULL THEN 1 ELSE 0 END) as missingRealizedPnl
     FROM trades
     WHERE timestamp >= ? AND status IN ('success', 'reverted', 'failed')
-  `).get(cutoff24h) as { realizedNet: number };
+  `).get(cutoff24h) as { realizedNet: number; missingRealizedPnl: number };
+
+  if (pnlRow.missingRealizedPnl > 0) {
+    logger.error({ missingRealizedPnl: pnlRow.missingRealizedPnl }, 'ZERO-TRUST ALERT: live success trades with NULL realized_pnl detected — data integrity gap');
+  }
 
   const realizedNetDaily = pnlRow.realizedNet ?? 0;
 
@@ -127,7 +132,7 @@ export function runSnapshotExport(): void {
       SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as liveWins,
       SUM(CASE WHEN status IN ('reverted','failed') THEN 1 ELSE 0 END) as liveFail,
       ROUND(AVG(expected_pnl), 4) as avgExpectedPnl,
-      ROUND(AVG(CASE WHEN actual_pnl != 0 THEN actual_pnl END), 4) as avgActualPnl,
+      ROUND(AVG(CASE WHEN status IN ('success','reverted','failed') AND actual_pnl != 0 THEN actual_pnl END), 4) as avgActualPnl,
       ROUND(SUM(gas_cost), 4) as totalGasCost,
       ROUND(SUM(flash_fee), 4) as totalFlashFee
     FROM trades
@@ -169,7 +174,8 @@ export function runSnapshotExport(): void {
     SELECT
       route_type as routeType,
       COUNT(*) as total,
-      SUM(CASE WHEN status IN ('paper','success') AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      SUM(CASE WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1
+               WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
       ROUND(AVG(expected_pnl), 4) as avgExpectedPnl
     FROM trades WHERE timestamp >= ?
     GROUP BY route_type ORDER BY total DESC

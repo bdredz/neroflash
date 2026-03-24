@@ -111,10 +111,11 @@ function checkSimulationCoverage(): AuditCheck {
     WHERE status = 'paper_reverted' AND timestamp >= ?
   `).get(since) as { count: number };
 
-  // Count paper trades with actual_pnl=0 and block_number=0 — these never got simulated at all
+  // Count paper trades with block_number=0 — these never got simulated at all
+  // Note: actual_pnl is always 0 for paper (zero-trust), so we rely on block_number as the unsimulated indicator
   const unsimRow = db.prepare(`
     SELECT COUNT(*) as count FROM trades
-    WHERE status = 'paper' AND actual_pnl = 0 AND block_number = 0 AND timestamp >= ?
+    WHERE status = 'paper' AND block_number = 0 AND timestamp >= ?
   `).get(since) as { count: number };
 
   const totalPaperRow = db.prepare(`
@@ -384,8 +385,8 @@ function checkPerformanceByPhase(): AuditCheck {
       // Ready to graduate: show paper stats that drive the go-live confidence
       const statsRow = db.prepare(`
         SELECT COUNT(*) as total,
-          SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
-          ROUND(AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END), 4) as avg_win
+          SUM(CASE WHEN simulated_executable_pnl > 0 THEN 1 ELSE 0 END) as wins,
+          ROUND(AVG(CASE WHEN simulated_executable_pnl > 0 THEN simulated_executable_pnl ELSE NULL END), 4) as avg_win
         FROM trades WHERE chain = ? AND status IN ('paper', 'paper_reverted')
       `).get(chain) as { total: number; wins: number; avg_win: number | null };
       const winRate = statsRow.total > 0 ? ((statsRow.wins / statsRow.total) * 100).toFixed(1) : '0';

@@ -160,7 +160,7 @@ export async function processRouteCandidate(
   // Zero-trust Node 3.2: laddered sizing with native quotes
   const quoteStartMs = Date.now();
   try {
-    const bestBand = await evaluateSizeLadder(chain, route, priceQuote, gasEstimate.gasCostUsd);
+    const bestBand = await evaluateSizeLadder(chain, route, priceQuote, gasEstimate.gasCostUsd, logger);
     if (bestBand) {
       route.inputAmount = bestBand.sizeWei;
       route.quoteProvenance = 'native';

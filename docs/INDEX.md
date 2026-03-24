@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-24
+> Last updated: 2026-03-24 (Rev 2)
 
 ## How to use this index
 
@@ -50,7 +50,7 @@ Read this file first. It tells you where everything is. Each section links to on
 
 | Document | Purpose | Status |
 |----------|---------|--------|
-| *(none currently active)* | | |
+| [/zero-trust-e2e-trade-execution-plan.md](../zero-trust-e2e-trade-execution-plan.md) | Zero-trust E2E execution plan — A1-A5 nodes, halt conditions, success anchor | A1/A3/A4 complete, A2 current, A5 pending |
 
 ## 6. Completed Plans
 
@@ -60,7 +60,15 @@ Read this file first. It tells you where everything is. Each section links to on
 | [plans/completed/2026-03-19-zksync-production-ready.md](plans/completed/2026-03-19-zksync-production-ready.md) | 2026-03-19 | Per-chain price staleness, cross-DEX pairs, polling stability |
 | [plans/completed/2026-03-21-telegram-control-panel.md](plans/completed/2026-03-21-telegram-control-panel.md) | 2026-03-21 | Telegram overhaul: incidents table, dead man's switch, 6 new commands, trade alerts, hourly summary |
 
-## 7. Archive (historical, do not read unless specifically needed)
+## 7. Knowledge Base (trade-execution diagnostics)
+
+| Directory | Contents |
+|-----------|----------|
+| [kb/trade-execution/audits/](kb/trade-execution/audits/) | actualPnl contamination audit (Rev 3), Arbitrum quoter config, Base revert decoding, native quote audit |
+| [kb/trade-execution/evidence/](kb/trade-execution/evidence/) | Paper funnel diagnostics (2026-03-24) |
+| [kb/trade-execution/milestones/](kb/trade-execution/milestones/) | Stage 1 C3 interim milestone, scale gate, stage exit criteria |
+
+## 8. Archive (historical, do not read unless specifically needed)
 
 | Directory | Contents |
 |-----------|----------|

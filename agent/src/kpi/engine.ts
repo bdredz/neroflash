@@ -64,8 +64,8 @@ export function calculatePairKPIs(pairId: number): PairKPIs {
   const stats48h = db.prepare(`
     SELECT
       COUNT(*) as attempts,
-      SUM(CASE WHEN status = 'success' THEN 1 WHEN status = 'paper' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
-      AVG(CASE WHEN status = 'success' THEN actual_pnl WHEN status = 'paper' AND actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfitPerWin,
+      SUM(CASE WHEN status = 'success' AND actual_pnl > 0 THEN 1 WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      AVG(CASE WHEN status = 'success' AND actual_pnl > 0 THEN actual_pnl WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN simulated_executable_pnl ELSE NULL END) as avgProfitPerWin,
       AVG(gas_cost) as avgGasCost
     FROM trades
     WHERE pair_id = ? AND timestamp >= ?
@@ -230,7 +230,7 @@ export function calculateBrainKPIs(chain: string): BrainKPIs {
       SUM(CASE WHEN is_exploration = 1 THEN 1 ELSE 0 END) as exploration24h,
       AVG(brain_score) as avgScore24h,
       AVG(score_confidence) as avgConfidence24h,
-      COALESCE(AVG(CASE WHEN actual_pnl IS NULL THEN NULL ELSE ABS(expected_profit_usd - actual_pnl) END), 0) as avgDrift24h
+      COALESCE(AVG(CASE WHEN final_action = 'accept_live' AND actual_pnl IS NOT NULL THEN ABS(expected_profit_usd - actual_pnl) ELSE NULL END), 0) as avgDrift24h
     FROM route_decisions
     WHERE chain = ? AND timestamp >= ?
   `).get(chain, twentyFourHoursAgo) as {
@@ -327,8 +327,8 @@ export function calculateCalibrationKPIs(pairId: number, promotedAt: number): Ca
   const paperStats = db.prepare(`
     SELECT
       COUNT(*) as attempts,
-      SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
-      AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl ELSE NULL END) as avgProfit,
+      SUM(CASE WHEN simulated_executable_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      AVG(CASE WHEN simulated_executable_pnl > 0 THEN simulated_executable_pnl ELSE NULL END) as avgProfit,
       AVG(gas_cost) as avgGas
     FROM trades
     WHERE pair_id = ? AND timestamp < ? AND status IN ('paper', 'paper_reverted')

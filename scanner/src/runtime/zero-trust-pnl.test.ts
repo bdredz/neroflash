@@ -178,6 +178,70 @@ test('realized net summary excludes paper trades entirely', () => {
   assert.ok(Math.abs(result.realizedNet - expectedNet) < 0.001, `realized net should be ${expectedNet}, got ${result.realizedNet}`);
 });
 
+test('downstream consumers: paper wins use simulatedExecutablePnl, live wins use actualPnl', () => {
+  // This validates the migrated consumer pattern used by trade-ops-auditor
+  const now = Math.floor(Date.now() / 1000) + 200000;
+
+  // Paper success: actualPnl=0, simulatedExecutablePnl=8 → should count as paper win
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'paper',
+    actualPnl: 0,
+    simulatedExecutablePnl: 8.0,
+    gasCost: 0.5,
+    flashFee: 0.1,
+  }));
+
+  // Paper reverted: actualPnl=0, no simulatedExecutablePnl → NOT a win
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'paper_reverted',
+    actualPnl: 0,
+    gasCost: 0.5,
+    flashFee: 0.1,
+  }));
+
+  // Live success: actualPnl=5 → should count as live win
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'success',
+    actualPnl: 5.0,
+    gasCost: 0.4,
+    flashFee: 0.2,
+    txHash: '0xmigration1',
+  }));
+
+  // Query using the exact migrated pattern from trade-ops-auditor
+  const result = getDb().prepare(`
+    SELECT
+      SUM(CASE WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1
+               WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      ROUND(AVG(CASE
+        WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN simulated_executable_pnl - gas_cost - flash_fee
+        WHEN status IN ('success','reverted','failed') AND actual_pnl > 0 THEN actual_pnl - gas_cost - flash_fee
+        ELSE -(gas_cost) END), 4) as avgNetPnl
+    FROM trades
+    WHERE timestamp >= ? AND status IN ('paper', 'paper_reverted', 'success', 'reverted', 'failed')
+  `).get(now - 1) as { wins: number; avgNetPnl: number };
+
+  assert.equal(result.wins, 2, 'should count 1 paper win (via simulated_executable_pnl) + 1 live win (via actual_pnl)');
+  // Paper win net: 8.0 - 0.5 - 0.1 = 7.4
+  // Paper revert net: -(0.5) = -0.5
+  // Live win net: 5.0 - 0.4 - 0.2 = 4.4
+  // Avg: (7.4 + (-0.5) + 4.4) / 3 = 3.7667
+  assert.ok(result.avgNetPnl > 3.7 && result.avgNetPnl < 3.8, `avgNetPnl should be ~3.77, got ${result.avgNetPnl}`);
+});
+
+test('REGRESSION: paper win counted via actualPnl > 0 must always be zero', () => {
+  // This catches regression if someone writes nonzero actualPnl for paper
+  const contaminated = getDb().prepare(`
+    SELECT COUNT(*) as count FROM trades
+    WHERE status IN ('paper', 'paper_reverted') AND actual_pnl > 0
+  `).get() as { count: number };
+
+  assert.equal(contaminated.count, 0, 'REGRESSION: no paper trade should have actual_pnl > 0');
+});
+
 test('REGRESSION: unfiltered SUM(actual_pnl) must not differ from filtered for paper=0', () => {
   // With paper actualPnl=0, unfiltered and filtered sums should match for profit
   // This catches future regression where someone sets paper actualPnl to synthetic value
@@ -195,4 +259,109 @@ test('REGRESSION: unfiltered SUM(actual_pnl) must not differ from filtered for p
 
   assert.equal(unfiltered.gross, filtered.gross,
     'with paper actualPnl=0, unfiltered and filtered gross must match — if they differ, paper is leaking synthetic profit');
+});
+
+// --- Rev 3 regression tests ---
+
+test('REGRESSION: paper graduation query uses simulatedExecutablePnl not actualPnl', () => {
+  // Mirrors data-auditor.ts paper-ready graduation query pattern
+  const now = Math.floor(Date.now() / 1000) + 400000;
+
+  // Paper success with simulated profit — should count as win
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'paper',
+    actualPnl: 0,
+    simulatedExecutablePnl: 12.0,
+    gasCost: 0.5,
+    flashFee: 0.1,
+  }));
+
+  // Paper reverted — no simulated profit — not a win
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'paper_reverted',
+    actualPnl: 0,
+    gasCost: 0.5,
+    flashFee: 0.1,
+  }));
+
+  // The correct query (what data-auditor now uses)
+  const correct = getDb().prepare(`
+    SELECT COUNT(*) as total,
+      SUM(CASE WHEN simulated_executable_pnl > 0 THEN 1 ELSE 0 END) as wins
+    FROM trades WHERE status IN ('paper', 'paper_reverted') AND timestamp >= ?
+  `).get(now - 1) as { total: number; wins: number };
+
+  assert.equal(correct.wins, 1, 'graduation query should find 1 paper win via simulated_executable_pnl');
+  assert.equal(correct.total, 2, 'graduation query should count both paper trades');
+
+  // The OLD broken query must return 0 wins (proves actual_pnl=0 contract holds)
+  const broken = getDb().prepare(`
+    SELECT SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins
+    FROM trades WHERE status IN ('paper', 'paper_reverted') AND timestamp >= ?
+  `).get(now - 1) as { wins: number };
+
+  assert.equal(broken.wins, 0, 'REGRESSION: actual_pnl-based paper win count must always be 0');
+});
+
+test('REGRESSION: fingerprint perf query splits paper/live wins correctly', () => {
+  // Mirrors trade-ops-auditor fingerprint perf query pattern
+  const now = Math.floor(Date.now() / 1000) + 500000;
+
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'paper',
+    actualPnl: 0,
+    simulatedExecutablePnl: 6.0,
+    gasCost: 0.3,
+    flashFee: 0.1,
+  }));
+
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'success',
+    actualPnl: 4.0,
+    gasCost: 0.2,
+    flashFee: 0.1,
+    txHash: '0xfp1',
+  }));
+
+  const result = getDb().prepare(`
+    SELECT
+      SUM(CASE WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1
+               WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      ROUND(SUM(CASE
+        WHEN status = 'paper' THEN COALESCE(simulated_executable_pnl, 0) - gas_cost - flash_fee
+        WHEN status IN ('success','reverted','failed') THEN actual_pnl - gas_cost - flash_fee
+        ELSE -(gas_cost) END), 4) as netPnl
+    FROM trades WHERE timestamp >= ?
+  `).get(now - 1) as { wins: number; netPnl: number };
+
+  assert.equal(result.wins, 2, 'should count paper win (simulated) + live win (actual)');
+  // Paper net: 6.0 - 0.3 - 0.1 = 5.6; Live net: 4.0 - 0.2 - 0.1 = 3.7; Total: 9.3
+  assert.ok(Math.abs(result.netPnl - 9.3) < 0.01, `netPnl should be ~9.3, got ${result.netPnl}`);
+});
+
+test('ZERO-TRUST: live success with NULL realized_pnl is detectable', () => {
+  // Ensures the guardrail can detect missing realized_pnl on live trades
+  const now = Math.floor(Date.now() / 1000) + 600000;
+
+  // Live success WITHOUT realized_pnl (simulates a bug in handleLiveRoute)
+  insertTrade(makeTrade({
+    timestamp: now,
+    status: 'success',
+    actualPnl: 5.0,
+    gasCost: 0.3,
+    flashFee: 0.1,
+    txHash: '0xnullrpnl',
+    // realizedPnl intentionally omitted
+  }));
+
+  const result = getDb().prepare(`
+    SELECT SUM(CASE WHEN status = 'success' AND realized_pnl IS NULL THEN 1 ELSE 0 END) as missing
+    FROM trades WHERE timestamp >= ?
+  `).get(now - 1) as { missing: number };
+
+  assert.ok(result.missing >= 1, 'must detect live success trades with NULL realized_pnl');
 });

@@ -35,7 +35,7 @@ export function evaluateRouteFamily(chain: string, routeFamily: string): V1Quara
       COUNT(*) as total,
       SUM(CASE WHEN status IN ('paper', 'success') THEN 1 ELSE 0 END) as passes,
       SUM(CASE WHEN status IN ('paper_reverted', 'reverted', 'failed') THEN 1 ELSE 0 END) as failures,
-      AVG(CASE WHEN status IN ('success') THEN COALESCE(realized_pnl, actual_pnl) ELSE NULL END) as avg_realized_pnl,
+      AVG(CASE WHEN status IN ('success') THEN realized_pnl ELSE NULL END) as avg_realized_pnl,
       SUM(CASE WHEN revert_reason_code = 'Unknown' OR revert_reason_code = 'UnknownSelector' THEN 1 ELSE 0 END) as unknown_reverts
     FROM trades
     WHERE chain = ? AND fingerprint LIKE ? AND timestamp >= ?

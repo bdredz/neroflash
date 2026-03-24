@@ -74,10 +74,16 @@ function extractRawData(error: unknown): Hex | undefined {
     if (fromCause) return fromCause;
   }
 
-  // Try to extract hex data from error message
+  // Try to extract hex data from error message — but NOT from "Raw Call Arguments" section
   const message = err.message || '';
+
+  // Strip "Raw Call Arguments" blocks to avoid misinterpreting call data as revert data.
+  // viem includes these in error messages, and the call data's function selector (e.g. execute())
+  // must not be confused with a revert reason selector.
+  const cleanedMessage = message.replace(/Raw Call Arguments:[\s\S]*?(?=\n\n|Details:|Version:|$)/gi, '');
+
   // Match revert data pattern: 0x followed by at least 8 hex chars (selector + args)
-  const hexMatch = message.match(/(?:data|revert|execution reverted)[:\s]*["']?(0x[0-9a-fA-F]{8,})["']?/i);
+  const hexMatch = cleanedMessage.match(/(?:data|revert|execution reverted)[:\s]*["']?(0x[0-9a-fA-F]{8,})["']?/i);
   if (hexMatch) {
     return hexMatch[1] as Hex;
   }

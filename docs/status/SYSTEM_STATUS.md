@@ -1,7 +1,7 @@
 # NeroFlash System Status
 
 > Current production state. Read this before any operational task.
-> Last updated: 2026-03-23
+> Last updated: 2026-03-24
 
 ---
 
@@ -86,23 +86,35 @@ _No P1 issues._
 
 ## What's Actually Working
 
-- Base + Arbitrum scanners online, receiving pool events, evaluating routes
+- Base + Arbitrum scanners online, receiving pool events, evaluating routes (6,768+ paper trades)
+- Zero-trust PnL field contract enforced: actualPnl=0 for paper, simulatedExecutablePnl for paper signal, realizedPnl for live net
+- Size ladder per-band info logging is present in the local worktree; fresh in-repo band-event evidence is not yet captured
+- Camelot Algebra quoter address corrected in local config; active observed families verified as UniV3 Base/Arbitrum
+- Base revert decoding fixed — UnknownSelector misparse eliminated
+- 18 zero-trust source tests pass locally (12 PnL + 6 revert decoder)
 - Telegram control panel with professional formatting and 12+ commands
 - Dead man's switch: ops agent heartbeat every 30s, scanner refuses live if stale 5+ min
 - Incidents table: structured issue tracking with auto-resolution on condition clear
-- Live trade push alerts: win/loss/revert notifications on every live trade
-- Hourly summary push (when live trades occur)
 - Kill switch with /kill and /unkill flow
-- Route detection finding real arbitrage opportunities ($30-$400+ gross profit)
 - Brain evaluating, scoring, fingerprinting, and learning from outcomes
 - pm2-logrotate managing log files (10MB, 5 rotations, compressed)
 - Daily DB backup cron with 7-day retention
 - PM2 auto-restart on crashes
 
+## Zero-Trust E2E Execution (Active)
+
+Plan: `zero-trust-e2e-trade-execution-plan.md` (repo root)
+
+| Node | Status | Summary |
+|------|--------|---------|
+| A1 | **COMPLETE** | Paper actualPnl decontamination — 14 consumers fixed across 3 revisions, 12 regression tests, zero silent fallbacks |
+| A2 | **CURRENT** | Per-band info logging expanded in local code; fresh band-event runtime cohort still missing |
+| A3 | **COMPLETE** | Active observed Base + Arbitrum families verified against current config and runtime ABI mapping |
+| A4 | **COMPLETE** | Base revert decoding fixed — strips Raw Call Arguments block before selector extraction |
+| A5 | **PENDING** | Stage 1 funnel truth report |
+
 ## Next Steps
 
-1. **Collect 50+ paper trades on Base + Arbitrum** → validates contract + route execution post-deployment
-2. **Go live on Base** → `/golive base` from Telegram once paper trades pass safety gates
-3. **Go live on Arbitrum** → `/golive arbitrum` once paper trades pass safety gates
-4. **Switch brain to `live` mode** → after 50+ real trades, enforce score gates
-5. **Brain quarantines** → self-clearing now that contracts are deployed on both chains
+1. **A2 evidence** — capture a fresh runtime cohort containing `size_ladder_band` / `size_ladder_result`
+2. **A5** — build Stage 1 funnel truth report from fresh band-event evidence
+3. **Go live** — only after Stage 1 criteria are actually met

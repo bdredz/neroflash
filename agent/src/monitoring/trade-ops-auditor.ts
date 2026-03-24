@@ -233,9 +233,12 @@ function checkWinRateByRouteType(): AuditCheck {
     SELECT
       route_type,
       COUNT(*) as total,
-      SUM(CASE WHEN status = 'paper' AND actual_pnl > 0 THEN 1
-               WHEN status = 'success' THEN 1 ELSE 0 END) as wins,
-      ROUND(AVG(CASE WHEN actual_pnl > 0 THEN actual_pnl - gas_cost - flash_fee ELSE -(gas_cost) END), 4) as avgNetPnl
+      SUM(CASE WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1
+               WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      ROUND(AVG(CASE
+        WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN simulated_executable_pnl - gas_cost - flash_fee
+        WHEN status IN ('success','reverted','failed') AND actual_pnl > 0 THEN actual_pnl - gas_cost - flash_fee
+        ELSE -(gas_cost) END), 4) as avgNetPnl
     FROM trades
     WHERE timestamp >= ? AND status IN ('paper', 'paper_reverted', 'success', 'reverted', 'failed')
     GROUP BY route_type
@@ -297,8 +300,9 @@ function checkPairPromotionReadiness(): AuditCheck {
 
     const row = db.prepare(`
       SELECT COUNT(*) as total,
-        SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins
-      FROM trades WHERE pair_id = ? AND status IN ('paper', 'paper_reverted')
+        SUM(CASE WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1
+                 WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins
+      FROM trades WHERE pair_id = ? AND status IN ('paper', 'paper_reverted', 'success', 'reverted', 'failed')
     `).get(pair.id) as { total: number; wins: number };
 
     const winRate = row.total > 0 ? row.wins / row.total : 0;
@@ -327,8 +331,12 @@ function checkFingerprintPerformance(): AuditCheck {
     SELECT
       fingerprint,
       COUNT(*) as total,
-      SUM(CASE WHEN actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
-      ROUND(SUM(actual_pnl - gas_cost - flash_fee), 4) as netPnl
+      SUM(CASE WHEN status = 'paper' AND simulated_executable_pnl > 0 THEN 1
+               WHEN status = 'success' AND actual_pnl > 0 THEN 1 ELSE 0 END) as wins,
+      ROUND(SUM(CASE
+        WHEN status = 'paper' THEN COALESCE(simulated_executable_pnl, 0) - gas_cost - flash_fee
+        WHEN status IN ('success','reverted','failed') THEN actual_pnl - gas_cost - flash_fee
+        ELSE -(gas_cost) END), 4) as netPnl
     FROM trades
     WHERE timestamp >= ? AND fingerprint != '' AND fingerprint IS NOT NULL
       AND status IN ('paper', 'paper_reverted', 'success', 'reverted', 'failed')

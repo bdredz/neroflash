@@ -1,0 +1,47 @@
+# Zero-Trust E2E Trade Execution Plan
+
+> Controlling execution plan for Stage 1 zero-trust paper mode.
+> STRICT_MODE: ELITE_SURGICAL
+
+## Success Anchor
+
+- Truthful quotes
+- Truthful failure reasons
+- Truthful realized PnL
+- Tiny approved route families
+- Positive realized net
+- No synthetic paper truth contamination
+- Full visibility into why native quote provenance remains at 0%
+
+## Execution Nodes
+
+### Node A1: Remove paper actualPnl contamination [COMPLETED]
+- Paper mode: actualPnl = 0 always (WRITE PATH VERIFIED)
+- Audit downstream consumers still reading actualPnl
+- Replace with simulatedExecutablePnl for paper, realizedPnl for live
+- Regression tests
+
+### Node A2: Instrument size ladder at info level [CURRENT]
+- Per-band logging: chain, route family, DEX, band USD, quote result, output, profit, reason
+- Local code now includes: routeType, routeSource, routeFamily, routerAddresses, quoteAttempted
+- Fresh runtime band-event evidence still required before A5
+
+### Node A3: Verify active quoter config (Base + Arbitrum) [COMPLETED]
+- Router address, DEX type, quoter family, quoter address, ABI match
+- Prioritize Camelot/Algebra on Arbitrum, Base misparse family
+
+### Node A4: Fix Base revert decoding [COMPLETED]
+- Decode actual Base sim failures
+- Prevent execute() selector misparse
+- Test coverage
+
+### Node A5: Build Stage 1 funnel truth report [PENDING]
+- Continuous funnel counts from candidate → native → sim → result
+
+## Halt Conditions
+
+- DEX interface ambiguity
+- ABI drift
+- Cannot distinguish quote failure from negative economics
+- Unresolved Base revert decoding
+- Downstream consumer cannot be safely migrated off paper actualPnl

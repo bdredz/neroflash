@@ -111,7 +111,7 @@ export const DEXES: DexConfig[] = [
     dexTypeId: 1,
     defaultFeeBps: 30,
     chainId: 42161,
-    quoterAddress: '0xB27308f9F90D607463bb33eA1BeBb41C27CE5AB6',
+    quoterAddress: '0x0Fc73040b26E9bC8514fA028D998E73A254Fa76E',
   },
   // ZKsync
   {
