@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-23
+> Last updated: 2026-03-24
 
 ## How to use this index
 
@@ -19,6 +19,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [status/2026-03-23-e2e-trade-execution-analysis.md](status/2026-03-23-e2e-trade-execution-analysis.md) | Zero-trust E2E trade pipeline verification: processes, scanners, trades, DB integrity | Verifying trade system health after major updates |
 | [status/2026-03-23-zero-trust-e2e-verification.md](status/2026-03-23-zero-trust-e2e-verification.md) | Zero-trust implementation verification: all 18 nodes (0.1–8.2) verified complete | Confirming spec implementation status |
 | [status/2026-03-23-actualPnl-contamination-audit.md](status/2026-03-23-actualPnl-contamination-audit.md) | Every downstream consumer of actualPnl mapped: HIGH/MEDIUM/LOW risk + surgical fix | Before decontaminating actualPnl in paper mode |
+| [status/2026-03-24-pre-unkill-data-archive.md](status/2026-03-24-pre-unkill-data-archive.md) | Pre-unkill data archive: 95K trades + full brain state purged, archive on VPS | Understanding what was purged and why |
 
 ## 2. Specifications (read for understanding system design)
 
@@ -69,7 +70,6 @@ Read this file first. It tells you where everything is. Each section links to on
 | [archive/db-exports/2026-03-20/](archive/db-exports/2026-03-20/) | Full DB CSV exports (9 tables, 63K+ rows) |
 | [archive/chatgpt-package/](archive/chatgpt-package/) | ChatGPT-ready data package with CSVs + analysis prompt |
 | [archive/status/](archive/status/) | 2026-03-20 audit reports (system-audit, log-review, full-data-report) |
-| [archive/plans/](archive/plans/) | Superseded plans (zero-trust execution plan → replaced by spec) |
 
 ---
 
