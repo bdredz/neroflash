@@ -27,6 +27,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [specs/PHASE_2_SPEC.md](specs/PHASE_2_SPEC.md) | Scaling plan: CEX price feeds, V3 tick simulation, cross-rollup | Planning future features |
 | [specs/PROBABILITY_BRAIN_SPEC.md](specs/PROBABILITY_BRAIN_SPEC.md) | Brain layer: fingerprinting, scoring, quarantine, review cycles | Understanding brain decisions |
 | [specs/OPS_BRAIN_SPEC.md](specs/OPS_BRAIN_SPEC.md) | Ops Brain concept: control plane, MCP, tiered autonomy, merged imperatives | Planning observability/autonomy layer |
+| [specs/ZERO_TRUST_TRADE_EXECUTION_SPEC.md](specs/ZERO_TRUST_TRADE_EXECUTION_SPEC.md) | Zero-trust execution spec: 18-node atomic implementation plan for V1 milestone | Implementing or verifying the zero-trust trade pipeline |
 | [specs/nero_l2_arb_spec.docx](specs/nero_l2_arb_spec.docx) | Original product requirements document | Historical reference only |
 
 ## 3. Architecture Reference

@@ -99,4 +99,4 @@
 
 ## Controlling Spec
 
-[zero-trust-trade-execution-implementation-spec.md](../zero-trust-trade-execution-implementation-spec.md)
+[ZERO_TRUST_TRADE_EXECUTION_SPEC.md](../specs/ZERO_TRUST_TRADE_EXECUTION_SPEC.md)
