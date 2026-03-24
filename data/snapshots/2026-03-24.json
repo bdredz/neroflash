@@ -1,0 +1,152 @@
+{
+  "generatedAt": "2026-03-24T00:24:40.190Z",
+  "date": "2026-03-24",
+  "allTime": {
+    "total": 95137,
+    "simPass": 3669,
+    "simReverted": 42750,
+    "liveWins": 0,
+    "liveFail": 0,
+    "avgExpectedPnl": 70.2864,
+    "avgActualPnl": null,
+    "totalGasCost": 1174.83,
+    "totalFlashFee": 2378425.0263
+  },
+  "last24h": {
+    "total": 43081,
+    "simPass": 331,
+    "simReverted": 42750,
+    "liveWins": 0,
+    "avgExpectedPnl": 72.1374,
+    "simRevertRate": 0.9923
+  },
+  "perChain": {
+    "base": {
+      "total": 14079,
+      "simPass": 113,
+      "simReverted": 13966,
+      "liveWins": 0,
+      "avgExpectedPnl": 69.414,
+      "avgGasCost": 0.006855
+    },
+    "arbitrum": {
+      "total": 29002,
+      "simPass": 218,
+      "simReverted": 28784,
+      "liveWins": 0,
+      "avgExpectedPnl": 73.4595,
+      "avgGasCost": 0.015298
+    }
+  },
+  "byRouteType": [
+    {
+      "routeType": "direct",
+      "total": 43081,
+      "wins": 0,
+      "avgExpectedPnl": 72.1374
+    }
+  ],
+  "topRevertFingerprints": [
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc473e2aee3441bf9240be85eb122abb059a3b57c>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|13-17UTC|stale|low|high",
+      "count": 1876
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc6962004f452be9203591991d15f6b388e09e8d0>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|13-17UTC|stale|low|high",
+      "count": 1395
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0x6f38e884725a116c9c7fbf208e79fe8828a2595f>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|13-17UTC|stale|low|high",
+      "count": 1388
+    },
+    {
+      "fingerprint": "base|direct|onchain_direct|0x4200000000000000000000000000000000000006>0x833589fcd6edb6e08f4c7c32d4f71b54bda02913>0x4200000000000000000000000000000000000006|0x6c561b446416e1a00e8e93e221854d6ea4171372>0x0b1c2dcbbfa744ebd3fc17ff1a96a1e1eb4b2d69|13-17UTC|stale|low|high",
+      "count": 972
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc473e2aee3441bf9240be85eb122abb059a3b57c>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|14-18UTC|stale|low|high",
+      "count": 895
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0x42fc852a750ba93d5bf772ecdc857e87a86403a9>0xc473e2aee3441bf9240be85eb122abb059a3b57c|16-20UTC|stale|low|high",
+      "count": 784
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0x6f38e884725a116c9c7fbf208e79fe8828a2595f>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|11-15UTC|stale|low|high",
+      "count": 738
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc6962004f452be9203591991d15f6b388e09e8d0>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|11-15UTC|stale|low|high",
+      "count": 733
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc473e2aee3441bf9240be85eb122abb059a3b57c>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|11-15UTC|stale|low|high",
+      "count": 730
+    },
+    {
+      "fingerprint": "arbitrum|direct|onchain_direct|0x82af49447d8a07e3bd95bd0d56f35241523fbab1>0xaf88d065e77c8cc2239327c5edb3a432268e5831>0x82af49447d8a07e3bd95bd0d56f35241523fbab1|0xc473e2aee3441bf9240be85eb122abb059a3b57c>0x42fc852a750ba93d5bf772ecdc857e87a86403a9|13-17UTC|aging|low|high",
+      "count": 703
+    }
+  ],
+  "brainStats": [
+    {
+      "brainRegime": "normal",
+      "total": 42545,
+      "avgScore": 0.1466,
+      "execDecisions": 0,
+      "skipDecisions": 0
+    },
+    {
+      "brainRegime": "fast_market",
+      "total": 536,
+      "avgScore": 0.1218,
+      "execDecisions": 0,
+      "skipDecisions": 0
+    }
+  ],
+  "pipelineLatency": {
+    "avgMs": 57.34,
+    "minMs": 18,
+    "maxMs": 10244,
+    "sampleCount": 43081,
+    "p50Ms": 52,
+    "p95Ms": 103
+  },
+  "pnlTrajectory7d": [
+    {
+      "date": "2026-03-24",
+      "netPnl": 0,
+      "trades": 0
+    },
+    {
+      "date": "2026-03-23",
+      "netPnl": 0,
+      "trades": 0
+    },
+    {
+      "date": "2026-03-22",
+      "netPnl": 0,
+      "trades": 0
+    },
+    {
+      "date": "2026-03-21",
+      "netPnl": 0,
+      "trades": 0
+    },
+    {
+      "date": "2026-03-20",
+      "netPnl": 0,
+      "trades": 0
+    },
+    {
+      "date": "2026-03-19",
+      "netPnl": 0,
+      "trades": 0
+    },
+    {
+      "date": "2026-03-18",
+      "netPnl": 0,
+      "trades": 0
+    }
+  ]
+}
