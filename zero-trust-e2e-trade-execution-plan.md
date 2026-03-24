@@ -36,7 +36,7 @@
 - Prevent execute() selector misparse
 - Test coverage
 
-### Node A5: Build Stage 1 funnel truth report [PENDING]
+### Node A5: Build Stage 1 funnel truth report [PENDING / BLOCKED]
 - Continuous funnel counts from candidate → native → sim → result
 
 ## Halt Conditions

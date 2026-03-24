@@ -1,7 +1,7 @@
 # Base + Arbitrum Quoter Config Audit — 2026-03-24
 
 > Node A3 audit of active paper-flow router families against current config, runtime ABI mapping, and deployed-runtime visibility.
-> Status: **ACTIVE FAMILIES VERIFIED**
+> Status: **ACTIVE FAMILIES VERIFIED / LIVE QUOTER PATH NOT YET EXERCISED**
 
 ## Code Truth
 

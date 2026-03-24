@@ -114,7 +114,7 @@ Plan: `zero-trust-e2e-trade-execution-plan.md` (repo root)
 | A2 | **HALT** | Patch deployed; fresh post-restart live runtime has active pairs but `directProfitable=0`, so no route reaches the ladder |
 | A3 | **COMPLETE** | Active observed Base + Arbitrum families verified against current config and runtime ABI mapping |
 | A4 | **COMPLETE** | Base revert decoding fixed — strips Raw Call Arguments block before selector extraction |
-| A5 | **PENDING** | Stage 1 funnel truth report |
+| A5 | **PENDING / BLOCKED** | Stage 1 funnel truth report; blocked until live ladder evidence exists |
 
 ## Next Steps
 
