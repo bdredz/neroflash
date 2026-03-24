@@ -9,8 +9,8 @@
 
 | Component | Status | Details |
 |-----------|--------|---------|
-| Base scanner | **Scanning (paper)** | Deployed commit `96821b0`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
-| Arbitrum scanner | **Scanning (paper)** | Deployed commit `96821b0`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
+| Base scanner | **Scanning (paper)** | Deployed commit `5e15c55`, cohort-based flash amounts, active pairs observed, `directProfitable=0`, `totalRoutes=0` |
+| Arbitrum scanner | **Scanning (paper)** | Deployed commit `5e15c55`, cohort-based flash amounts, active pairs observed, `directProfitable=0`, `totalRoutes=0` |
 | ZKsync scanner | **Intentionally stopped** | Requires low-activity nuance not priority now. DO NOT restart. Flag: `system_state.zksync_scanner_status` |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
 | Telegram control panel | **Overhauled** | 14+ commands, /golive & /gopaper added, incident tracking |
@@ -52,6 +52,7 @@ _No P0 issues. Base contract deployed 2026-03-22._
 | Issue | Impact | Fix |
 |-------|--------|-----|
 | A2 pre-ladder no-edge block | Fresh post-restart scanners see active pairs, but A4.5 native spot checks confirm sampled direct candidates remain negative before the ladder | Keep A2 halted; run A5 bounded paper-only economics tuning to attempt truthful funnel re-entry |
+| VPS git HEAD drift | Trade exporter + snapshot builder auto-commit `data/` to VPS git, causing VPS HEAD to diverge from origin/main within seconds of every deploy | Root cause: `agent/src/monitoring/trade-exporter.ts:163-165` and `snapshot-builder.ts:277-284`. Fix options: (1) write data outside repo, (2) gitignore data/ on VPS, (3) stop git-committing exports |
 
 ### P2 — Expected / Self-Healing
 
@@ -76,6 +77,7 @@ _No P0 issues. Base contract deployed 2026-03-22._
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-24 | `5e15c55` | docs + feat: doc remediation (INDEX trimmed, orphan fixed) + bounded paper economics cohorts; VPS reset from diverged state, 3-way sync restored |
 | 2026-03-24 | `96821b0` | feat: add pre-ladder admission diagnostics; deployed to VPS, live rejects + native spot checks classify `TRUE_NO_EDGE_PRE_LADDER` |
 | 2026-03-24 | `e590f9d` | fix: align zero-trust A2-A4 repo truth; deployed to VPS, scanners restarted, A2 still halted pre-ladder |
 | 2026-03-23 | `9098899` | feat: Zero-trust trade data hardening — paper_reverted status, trade validation, sim revert alerts, query integrity |
