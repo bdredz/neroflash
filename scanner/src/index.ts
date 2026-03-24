@@ -15,6 +15,7 @@ import { PriceService } from "./feeds/price-service";
 import { ProbabilityBrain } from "./brain/probability-brain";
 import { RuntimeHealthTracker } from "./monitoring/runtime-health";
 import { processRouteCandidate } from "./runtime/route-processor";
+import { runPreLadderAdmissionAudit } from "./runtime/pre-ladder-admission";
 import {
   getFlashAmountWei,
   parseArgs,
@@ -126,8 +127,8 @@ async function evaluateRoutes(
   }
 
   const flashAmount = await getFlashAmountWei(priceQuote, chain);
-  const scanResult = findRoutes(registry, chain.name, flashAmount);
-  const { routes, stats } = scanResult;
+  const scanResult = findRoutes(registry, chain.name, flashAmount, logger);
+  const { routes, stats, rejectedDirectCandidates } = scanResult;
   routesEvaluated += routes.length;
   const startedAt = Date.now();
 
@@ -138,6 +139,9 @@ async function evaluateRoutes(
       poolsScanned: stats.poolsScanned,
       directCandidatePairs: stats.directCandidatePairs,
       directProfitable: stats.directProfitable,
+      directRejectedInvalidPoolCombo: stats.directRejectedInvalidPoolCombo,
+      directRejectedFirstOutputZero: stats.directRejectedFirstOutputZero,
+      directRejectedSecondLegNonPositive: stats.directRejectedSecondLegNonPositive,
       triangularFirstLegs: stats.triangularFirstLegs,
       triangularProfitable: stats.triangularProfitable,
       v1FilteredNonApproved: stats.v1FilteredNonApproved,
@@ -145,6 +149,13 @@ async function evaluateRoutes(
     },
     "route scan complete"
   );
+
+  await runPreLadderAdmissionAudit({
+    chain,
+    priceQuote,
+    rejectedDirectCandidates,
+    logger,
+  });
 
   for (const route of routes) {
     const outcome = await processRouteCandidate({

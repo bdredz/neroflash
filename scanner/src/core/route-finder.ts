@@ -1,4 +1,5 @@
 import { getDb, type PoolState, type Route, type SwapStep, isV1ApprovedBridgeToken } from "neroflash-shared";
+import type { Logger } from "pino";
 import { getChainConfig } from "../config/chains";
 import { getDexConfigByName } from "../config/dexes";
 import { PriceRegistry } from "./price-registry";
@@ -11,25 +12,50 @@ export interface RouteScanStats {
   poolsScanned: number;
   directCandidatePairs: number;
   directProfitable: number;
+  directRejectedInvalidPoolCombo: number;
+  directRejectedFirstOutputZero: number;
+  directRejectedSecondLegNonPositive: number;
   triangularFirstLegs: number;
   triangularProfitable: number;
   v1FilteredNonApproved: number;
 }
 
+export type DirectRejectionReason =
+  | "invalid_pool_combo"
+  | "first_output_zero"
+  | "second_output_lte_input";
+
+export interface RejectedDirectCandidate {
+  chain: string;
+  pairKey: string;
+  entryPoolAddress: string;
+  exitPoolAddress: string;
+  entryDex: string;
+  exitDex: string;
+  flashAmountWei: bigint;
+  bridgeToken?: string;
+  firstOutputWei: bigint;
+  secondOutputWei: bigint;
+  rejectionReason: DirectRejectionReason;
+  routeForQuote?: Route;
+}
+
 export interface RouteScanResult {
   routes: Route[];
   stats: RouteScanStats;
+  rejectedDirectCandidates: RejectedDirectCandidate[];
 }
 
 export function findRoutes(
   registry: PriceRegistry,
   chain: string,
-  flashAmount: bigint
+  flashAmount: bigint,
+  logger?: Logger
 ): RouteScanResult {
   const weth = getChainConfig(chain).weth.toLowerCase();
   const pools = registry.getAllPools(chain);
 
-  const directResult = findDirectRoutes(registry, chain, weth, flashAmount);
+  const directResult = findDirectRoutes(registry, chain, weth, flashAmount, logger);
 
   // V1 scope lock: filter to approved bridge tokens only (WETH/USDC direct)
   // Triangular routes are skipped entirely during V1.
@@ -54,10 +80,14 @@ export function findRoutes(
       poolsScanned: pools.length,
       directCandidatePairs: directResult.candidatePairs,
       directProfitable: directResult.routes.length,
+      directRejectedInvalidPoolCombo: directResult.rejectedInvalidPoolCombo,
+      directRejectedFirstOutputZero: directResult.rejectedFirstOutputZero,
+      directRejectedSecondLegNonPositive: directResult.rejectedSecondLegNonPositive,
       triangularFirstLegs: 0,
       triangularProfitable: 0,
       v1FilteredNonApproved
-    }
+    },
+    rejectedDirectCandidates: directResult.rejectedCandidates,
   };
 }
 
@@ -65,15 +95,27 @@ function findDirectRoutes(
   registry: PriceRegistry,
   chain: string,
   weth: string,
-  flashAmount: bigint
-): { routes: Route[]; candidatePairs: number } {
+  flashAmount: bigint,
+  logger?: Logger
+): {
+  routes: Route[];
+  candidatePairs: number;
+  rejectedInvalidPoolCombo: number;
+  rejectedFirstOutputZero: number;
+  rejectedSecondLegNonPositive: number;
+  rejectedCandidates: RejectedDirectCandidate[];
+} {
   const routes: Route[] = [];
+  const rejectedCandidates: RejectedDirectCandidate[] = [];
   const candidates = registry
     .getAllPools(chain)
     .filter((pool) => includesToken(pool, weth));
   const pairKeys = new Set<string>(
     candidates.map((pool) => getPairKey(pool.token0, pool.token1))
   );
+  let rejectedInvalidPoolCombo = 0;
+  let rejectedFirstOutputZero = 0;
+  let rejectedSecondLegNonPositive = 0;
 
   for (const pairKey of pairKeys) {
     const [token0, token1] = pairKey.split(":");
@@ -85,41 +127,128 @@ function findDirectRoutes(
           continue;
         }
 
-        const route = buildDirectRoute(pairPools[i], pairPools[j], weth, flashAmount);
-        if (route) {
-          routes.push(route);
+        const outcome = buildDirectRoute(chain, pairKey, pairPools[i], pairPools[j], weth, flashAmount);
+        if (outcome.route) {
+          routes.push(outcome.route);
+          continue;
+        }
+        if (outcome.rejection) {
+          rejectedCandidates.push(outcome.rejection);
+          logDirectRejection(logger, outcome.rejection);
+          switch (outcome.rejection.rejectionReason) {
+            case "invalid_pool_combo":
+              rejectedInvalidPoolCombo++;
+              break;
+            case "first_output_zero":
+              rejectedFirstOutputZero++;
+              break;
+            case "second_output_lte_input":
+              rejectedSecondLegNonPositive++;
+              break;
+          }
         }
       }
     }
   }
 
-  return { routes, candidatePairs: pairKeys.size };
+  return {
+    routes,
+    candidatePairs: pairKeys.size,
+    rejectedInvalidPoolCombo,
+    rejectedFirstOutputZero,
+    rejectedSecondLegNonPositive,
+    rejectedCandidates,
+  };
 }
 
 function buildDirectRoute(
+  chain: string,
+  pairKey: string,
   entryPool: PoolState,
   exitPool: PoolState,
   weth: string,
   flashAmount: bigint
-): Route | undefined {
+): { route?: Route; rejection?: RejectedDirectCandidate } {
   const bridgeToken = getOtherToken(entryPool, weth);
 
   if (!bridgeToken || !includesToken(exitPool, bridgeToken) || !includesToken(exitPool, weth)) {
-    return undefined;
+    return {
+      rejection: createRejectedDirectCandidate({
+        chain,
+        pairKey,
+        entryPool,
+        exitPool,
+        flashAmount,
+        rejectionReason: "invalid_pool_combo",
+      }),
+    };
   }
 
   const firstOutput = simulatePoolSwap(entryPool, flashAmount, weth);
   if (firstOutput === 0n) {
-    return undefined;
+    return {
+      rejection: createRejectedDirectCandidate({
+        chain,
+        pairKey,
+        entryPool,
+        exitPool,
+        flashAmount,
+        bridgeToken,
+        firstOutput,
+        rejectionReason: "first_output_zero",
+      }),
+    };
   }
 
   const secondOutput = simulatePoolSwap(exitPool, firstOutput, bridgeToken);
   if (secondOutput <= flashAmount) {
-    return undefined;
+    return {
+      rejection: createRejectedDirectCandidate({
+        chain,
+        pairKey,
+        entryPool,
+        exitPool,
+        flashAmount,
+        bridgeToken,
+        firstOutput,
+        secondOutput,
+        rejectionReason: "second_output_lte_input",
+        routeForQuote: createDirectQuoteCandidate(entryPool, exitPool, weth, bridgeToken, flashAmount, firstOutput, secondOutput, pairKey),
+      }),
+    };
   }
 
   const pairId = lookupPairId(entryPool.poolAddress, exitPool.poolAddress);
   const tokenPath = [weth, bridgeToken, weth];
+  return {
+    route: createRoute(
+      "direct",
+      "onchain_direct",
+      flashAmount,
+      weth,
+      secondOutput,
+      [
+        buildStep(entryPool, weth, bridgeToken, firstOutput),
+        buildStep(exitPool, bridgeToken, weth, secondOutput)
+      ],
+      pairId,
+      getPairKey(weth, bridgeToken),
+      [entryPool.poolAddress, exitPool.poolAddress],
+      tokenPath
+    ),
+  };
+}
+
+function createDirectQuoteCandidate(
+  entryPool: PoolState,
+  exitPool: PoolState,
+  weth: string,
+  bridgeToken: string,
+  flashAmount: bigint,
+  firstOutput: bigint,
+  secondOutput: bigint,
+  pairKey: string
+): Route {
   return createRoute(
     "direct",
     "onchain_direct",
@@ -130,11 +259,62 @@ function buildDirectRoute(
       buildStep(entryPool, weth, bridgeToken, firstOutput),
       buildStep(exitPool, bridgeToken, weth, secondOutput)
     ],
-    pairId,
-    getPairKey(weth, bridgeToken),
+    0,
+    pairKey,
     [entryPool.poolAddress, exitPool.poolAddress],
-    tokenPath
+    [weth, bridgeToken, weth]
   );
+}
+
+function createRejectedDirectCandidate(input: {
+  chain: string;
+  pairKey: string;
+  entryPool: PoolState;
+  exitPool: PoolState;
+  flashAmount: bigint;
+  bridgeToken?: string;
+  firstOutput?: bigint;
+  secondOutput?: bigint;
+  rejectionReason: DirectRejectionReason;
+  routeForQuote?: Route;
+}): RejectedDirectCandidate {
+  return {
+    chain: input.chain,
+    pairKey: input.pairKey,
+    entryPoolAddress: input.entryPool.poolAddress,
+    exitPoolAddress: input.exitPool.poolAddress,
+    entryDex: input.entryPool.dex,
+    exitDex: input.exitPool.dex,
+    flashAmountWei: input.flashAmount,
+    bridgeToken: input.bridgeToken,
+    firstOutputWei: input.firstOutput ?? 0n,
+    secondOutputWei: input.secondOutput ?? 0n,
+    rejectionReason: input.rejectionReason,
+    routeForQuote: input.routeForQuote,
+  };
+}
+
+function logDirectRejection(logger: Logger | undefined, rejection: RejectedDirectCandidate): void {
+  if (!logger) {
+    return;
+  }
+  const heuristicGrossProfitWei = rejection.secondOutputWei - rejection.flashAmountWei;
+  logger.info({
+    event: "pre_ladder_direct_rejected",
+    chain: rejection.chain,
+    pairKey: rejection.pairKey,
+    entryPoolAddress: rejection.entryPoolAddress,
+    exitPoolAddress: rejection.exitPoolAddress,
+    entryDex: rejection.entryDex,
+    exitDex: rejection.exitDex,
+    flashAmountWei: rejection.flashAmountWei.toString(),
+    bridgeToken: rejection.bridgeToken,
+    firstOutputWei: rejection.firstOutputWei.toString(),
+    secondOutputWei: rejection.secondOutputWei.toString(),
+    heuristicGrossProfitWei: heuristicGrossProfitWei.toString(),
+    rejectionReason: rejection.rejectionReason,
+    quoteComparable: Boolean(rejection.routeForQuote),
+  }, "pre_ladder_direct_rejected");
 }
 
 function findTriangularRoutes(
