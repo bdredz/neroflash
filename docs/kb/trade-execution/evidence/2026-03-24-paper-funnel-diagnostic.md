@@ -3,13 +3,13 @@
 > Deployed-runtime truth diagnostic for A2-A4 second inspection.
 > Classification: **DEPLOYED__POST_RESTART_PRE_LADDER_BLOCK**
 
-Superseded in precision by `2026-03-24-pre-ladder-admission-diagnostic.md`, which proves sampled live direct candidates remain negative under both heuristic and native quotes.
+Superseded in precision by `2026-03-24-pre-ladder-admission-diagnostic.md`, which proves sampled live direct candidates remain negative under both heuristic and native quotes. This document remains the A2 halt artifact; reconciled A5 is now the active bounded paper-only economics node.
 
 ## Atomic Node Map
 
 ```
 A1 [PASS] — Zero-trust contamination removal
-A2 [HALT] — deployed scanners online; post-restart live runtime is not reaching the size ladder
+A2 [HALT] — deployed scanners online; A5 must re-enter the size ladder before A2 can classify in-ladder failures
 A3 [PASS] — active Base/Arbitrum quoter families reconciled against current config + runtime mapping
 A4 [PASS] — Base revert decoding fix verified by tests; fresh post-restart Base runtime not yet exercised
 B1 [PASS] — V1 scope lock enforced
@@ -22,16 +22,16 @@ C3 [HALT] — live runtime cannot classify ladder outcomes because the ladder is
 ## Deployment + Runtime Verification
 
 Deployment:
-- commit: `e590f9d`
+- commit: `96821b0`
 - push: `main`
-- VPS deploy command completed: `git pull && npm run build && pm2 restart all`
+- VPS deploy completed via `git fetch` + cherry-pick on VPS `main`, then `npm run build && pm2 restart all`
 - PM2 verification: `base-scanner`, `arbitrum-scanner`, `ops-agent` all `online`
 - post-restart PIDs:
-  - Base: `112258`
-  - Arbitrum: `112259`
+  - Base: `115643`
+  - Arbitrum: `115650`
 
 Active pairs observed post-restart:
-- Base: `directCandidatePairs=1`
+- Base: `directCandidatePairs=2`
 - Arbitrum: `directCandidatePairs=3`
 
 Fresh post-restart ladder observation:
@@ -61,11 +61,11 @@ This cohort proves paper trades were still flowing up to the restart boundary, b
 ### 2. Post-restart live runtime
 
 Observed from live logs after PM2 restart:
-- Base (`112258`):
-  - `directCandidatePairs=1`
+- Base (`115643`):
+  - `directCandidatePairs=2`
   - `directProfitable=0`
   - `totalRoutes=0`
-- Arbitrum (`112259`):
+- Arbitrum (`115650`):
   - `directCandidatePairs=3`
   - `directProfitable=0`
   - `totalRoutes=0`
@@ -118,8 +118,8 @@ Result:
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Patch deployed to live runtime? | YES | PM2 restart + commit `e590f9d` |
-| Scanners restarted successfully? | YES | PIDs `112258` / `112259` online |
+| Patch deployed to live runtime? | YES | PM2 restart + commit `96821b0` |
+| Scanners restarted successfully? | YES | PIDs `115643` / `115650` online |
 | Active pairs observed post-restart? | YES | `directCandidatePairs > 0` on both chains |
 | Fresh band-event cohort captured post-restart? | **NO** | no `size_ladder_*` lines |
 | Any native quotes succeed in deployed runtime sample? | **UNKNOWN** | ladder not reached |
@@ -138,15 +138,13 @@ This is closest to a negative-economics class, but it is a pre-ladder block. The
 
 ## Next Surgical Action
 
-Do not open A5 yet.
+Do not move to live.
 
-Next live-runtime action:
-- capture a fresh post-restart cohort where `totalRoutes > 0`, or
-- explicitly prove that the current live market no longer produces any profitable direct routes at the heuristic flash amount
-
-Only after the ladder is actually exercised can A2 classify:
-- `QUOTE_FAILURE`
-- `NEGATIVE_ECONOMICS`
-- `STALE_QUOTE`
-- `BLOCK_DRIFT`
-- `MULTI_FACTOR`
+Next action is reconciled A5:
+- run one-variable paper-only flash-amount tuning so the system can truthfully test whether routes can re-enter the funnel
+- only after the ladder is actually exercised can A2 classify:
+  - `QUOTE_FAILURE`
+  - `NEGATIVE_ECONOMICS`
+  - `STALE_QUOTE`
+  - `BLOCK_DRIFT`
+  - `MULTI_FACTOR`

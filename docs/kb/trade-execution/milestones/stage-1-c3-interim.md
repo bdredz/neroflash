@@ -1,7 +1,7 @@
 # Stage 1 — Node C3 Interim Milestone
 
 > Date: 2026-03-24
-> Status: **A2 DEPLOYED — A4.5 PROVES TRUE_NO_EDGE_PRE_LADDER ON SAMPLED LIVE DIRECT CANDIDATES**
+> Status: **A2 HALTED PRE-LADDER — A5 CURRENT FOR BOUNDED PAPER-ONLY ECONOMICS TUNING**
 
 ## Atomic Node Map
 
@@ -11,11 +11,8 @@ A2 [HALT]     — deployed scanners online; post-restart runtime is not reaching
 A3 [COMPLETE] — active Base/Arbitrum router families verified against current config and runtime mapping
 A4 [COMPLETE] — Base revert decoder fixed and verified by 6 tests
 A4.5 [COMPLETE] — native spot checks confirm sampled pre-ladder rejects stay negative
-B1 [COMPLETE] — V1 scope lock enforcement
-B2 [COMPLETE] — Brain evaluation pipeline
-C1 [COMPLETE] — restart-boundary paper cohorts still logged
-C2 [COMPLETE] — docs reconciled to deployed runtime truth
-C3 [HALT]     — no fresh post-restart `size_ladder_band` sample yet
+A5 [CURRENT]  — bounded paper-only economics tuning to re-enter the truthful funnel
+Stage 2 [BLOCKED] — no live progression before A5 evidence
 ```
 
 ## Primary Classification
@@ -36,9 +33,9 @@ Commit `96821b0` is deployed and both scanners restarted successfully. Fresh pos
 
 ## What We Know (Evidence-Based)
 
-1. Commit `e590f9d` is pushed, deployed, and PM2 restarted with Base PID `112258` and Arbitrum PID `112259`
+1. Commit `96821b0` is pushed, deployed, and PM2 restarted with Base PID `115643` and Arbitrum PID `115650`
 2. Fresh post-restart live logs show active pairs on both chains:
-   - Base `directCandidatePairs=1`
+   - Base `directCandidatePairs=2`
    - Arbitrum `directCandidatePairs=3`
 3. Fresh post-restart live logs also show `directProfitable=0` and `totalRoutes=0` on both chains
 4. Fresh post-restart live log grep still shows `0` `size_ladder_band` and `0` `size_ladder_result` events
@@ -55,7 +52,11 @@ Commit `96821b0` is deployed and both scanners restarted successfully. Fresh pos
 
 ## Next Surgical Action
 
-Open a bounded paper-only economics tuning node. Until that produces `totalRoutes > 0`, the operator should treat A2 as halted before quote classification.
+Execute reconciled A5 with one variable at a time:
+
+1. tune paper-only flash amount because that is the active pre-ladder admission lever
+2. record routes reaching ladder, native provenance count, and sim-pass count
+3. only inspect post-admission economics assumptions if routes survive admission
 
 ## Stage 1 Completion Criteria
 
@@ -64,4 +65,4 @@ Stage 1 requires at minimum:
 - `quote_provenance = 'native'` on at least one fresh route
 - `selected_size_band_usd > 0` on at least one fresh trade
 
-**Current: 0/3. Not met. A5 remains blocked.**
+**Current: 0/3. Not met. A5 is the active unlock node.**

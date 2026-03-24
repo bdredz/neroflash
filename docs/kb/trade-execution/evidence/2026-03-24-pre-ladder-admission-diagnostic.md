@@ -11,7 +11,7 @@ A2 [HALT]       — size ladder still not reached in fresh live runtime
 A3 [COMPLETED]  — quoter families/config verified
 A4 [COMPLETED]  — Base revert decoder fixed and test-verified
 A4.5 [COMPLETED] — pre-ladder admission diagnosed against live runtime + native spot checks
-A5 [PENDING / BLOCKED] — Stage 1 funnel truth report remains blocked
+A5 [CURRENT]    — bounded paper-only economics tuning is the next node
 ```
 
 ## Objective
@@ -160,10 +160,10 @@ The heuristic prefilter is not the primary bug in the sampled live cohort. On bo
 
 Do not open live.
 
-Open a bounded paper-only economics tuning node before A5:
+Proceed to reconciled A5:
 
-- inspect heuristic flash size assumptions
-- inspect whether larger paper-only bands could change sign
-- inspect whether direct-route edge exists only outside the current heuristic flash amount
+- start with one-variable paper-only flash-amount tuning, because `findRoutes()` admission is controlled by `flashAmount`
+- record configured flash amount, cap source, candidate count, routes reaching ladder, native provenance count, and sim-pass count
+- only inspect post-admission economics assumptions after a route survives admission
 
-A2 should remain halted until a route actually reaches `size_ladder_band`.
+A2 remains halted until a route actually reaches `size_ladder_band`.

@@ -10,6 +10,12 @@ export interface CliArgs {
   paper: boolean;
 }
 
+export interface FlashAmountConfig {
+  flashAmountUsd: number;
+  effectiveMaxWei: bigint;
+  source: 'config' | 'contract';
+}
+
 export function parseArgs(args: string[]): CliArgs {
   const chainIndex = args.indexOf('--chain');
   const hasChainValue = chainIndex >= 0 && args[chainIndex + 1] !== undefined;
@@ -41,11 +47,22 @@ export function seedPools(monitor: PoolMonitor, chain: string): void {
 }
 
 export async function getFlashAmountWei(priceQuote: PriceQuote, chain: ChainConfig): Promise<bigint> {
+  const config = await getFlashAmountConfig(priceQuote, chain);
+  return config.effectiveMaxWei;
+}
+
+export async function getFlashAmountConfig(
+  priceQuote: PriceQuote,
+  chain: ChainConfig
+): Promise<FlashAmountConfig> {
   const flashAmountUsd = Number(process.env.FLASH_AMOUNT_USD ?? MAX_FLASH_AMOUNT);
   const configMaxWei = parseEther((flashAmountUsd / priceQuote.price).toFixed(6));
-
-  const { effectiveMaxWei } = await getEffectiveMaxFlashAmount(chain, configMaxWei);
-  return effectiveMaxWei;
+  const { effectiveMaxWei, source } = await getEffectiveMaxFlashAmount(chain, configMaxWei);
+  return {
+    flashAmountUsd,
+    effectiveMaxWei,
+    source,
+  };
 }
 
 /**

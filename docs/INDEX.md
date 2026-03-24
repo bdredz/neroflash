@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-24 (Rev 3)
+> Last updated: 2026-03-24 (Rev 4)
 
 ## How to use this index
 
@@ -50,7 +50,7 @@ Read this file first. It tells you where everything is. Each section links to on
 
 | Document | Purpose | Status |
 |----------|---------|--------|
-| [/zero-trust-e2e-trade-execution-plan.md](../zero-trust-e2e-trade-execution-plan.md) | Zero-trust E2E execution plan — A1-A5 nodes, halt conditions, success anchor | A1/A3/A4/A4.5 complete, A2 halt, A5 blocked |
+| [/zero-trust-e2e-trade-execution-plan.md](../zero-trust-e2e-trade-execution-plan.md) | Zero-trust E2E execution plan — A1-A5 nodes, reconciled A5 success criteria, halt conditions | A1/A3/A4/A4.5 complete, A2 halt, A5 current |
 
 ## 6. Completed Plans
 

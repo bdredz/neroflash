@@ -14,10 +14,11 @@ import { findRoutes } from "./core/route-finder";
 import { PriceService } from "./feeds/price-service";
 import { ProbabilityBrain } from "./brain/probability-brain";
 import { RuntimeHealthTracker } from "./monitoring/runtime-health";
+import { getHealthyEthQuote } from "./runtime/price-health";
 import { processRouteCandidate } from "./runtime/route-processor";
 import { runPreLadderAdmissionAudit } from "./runtime/pre-ladder-admission";
+import { getFlashAmountCohorts } from "./runtime/flash-amount-cohorts";
 import {
-  getFlashAmountWei,
   parseArgs,
   registerShutdown,
   seedPools,
@@ -121,82 +122,70 @@ async function evaluateRoutes(
     }
   }
 
-  const priceQuote = await getHealthyEthQuote(chain, priceService, runtimeHealth);
+  const priceQuote = await getHealthyEthQuote(chain, priceService, runtimeHealth, logger);
   if (!priceQuote) {
     return;
   }
 
-  const flashAmount = await getFlashAmountWei(priceQuote, chain);
-  const scanResult = findRoutes(registry, chain.name, flashAmount, logger);
-  const { routes, stats, rejectedDirectCandidates } = scanResult;
-  routesEvaluated += routes.length;
-  const startedAt = Date.now();
+  const flashAmountCohorts = await getFlashAmountCohorts(priceQuote, chain, paper);
 
-  logger.info(
-    {
-      event: "route_scan_summary",
-      chain: chain.name,
-      poolsScanned: stats.poolsScanned,
-      directCandidatePairs: stats.directCandidatePairs,
-      directProfitable: stats.directProfitable,
-      directRejectedInvalidPoolCombo: stats.directRejectedInvalidPoolCombo,
-      directRejectedFirstOutputZero: stats.directRejectedFirstOutputZero,
-      directRejectedSecondLegNonPositive: stats.directRejectedSecondLegNonPositive,
-      triangularFirstLegs: stats.triangularFirstLegs,
-      triangularProfitable: stats.triangularProfitable,
-      v1FilteredNonApproved: stats.v1FilteredNonApproved,
-      totalRoutes: routes.length
-    },
-    "route scan complete"
-  );
+  for (const cohort of flashAmountCohorts) {
+    const scanResult = findRoutes(registry, chain.name, cohort.flashAmountWei, logger);
+    const { routes, stats, rejectedDirectCandidates } = scanResult;
+    routesEvaluated += routes.length;
+    const startedAt = Date.now();
 
-  await runPreLadderAdmissionAudit({
-    chain,
-    priceQuote,
-    rejectedDirectCandidates,
-    logger,
-  });
+    logger.info(
+      {
+        event: "route_scan_summary",
+        chain: chain.name,
+        scanCohort: cohort.label,
+        isPaperEconomicsExperiment: cohort.isExperiment,
+        configuredFlashAmountUsd: cohort.flashAmountUsd,
+        effectiveFlashAmountWei: cohort.flashAmountWei.toString(),
+        flashAmountCapSource: cohort.flashAmountCapSource,
+        poolsScanned: stats.poolsScanned,
+        directCandidatePairs: stats.directCandidatePairs,
+        directProfitable: stats.directProfitable,
+        directRejectedInvalidPoolCombo: stats.directRejectedInvalidPoolCombo,
+        directRejectedFirstOutputZero: stats.directRejectedFirstOutputZero,
+        directRejectedSecondLegNonPositive: stats.directRejectedSecondLegNonPositive,
+        triangularFirstLegs: stats.triangularFirstLegs,
+        triangularProfitable: stats.triangularProfitable,
+        v1FilteredNonApproved: stats.v1FilteredNonApproved,
+        paperExperimentId: process.env.PAPER_EXPERIMENT_ID ?? undefined,
+        totalRoutes: routes.length
+      },
+      "route scan complete"
+    );
 
-  for (const route of routes) {
-    const outcome = await processRouteCandidate({
+    await runPreLadderAdmissionAudit({
       chain,
-      paper,
-      route,
       priceQuote,
-      priceHealth: priceService.getHealth("ETH/USD", chain.name),
-      detectedAtMs: startedAt,
+      rejectedDirectCandidates,
       logger,
-      runtimeHealth,
-      brain
+      scanCohort: cohort.label,
+      flashAmountUsd: cohort.flashAmountUsd,
+      isPaperEconomicsExperiment: cohort.isExperiment,
     });
-    if (outcome === "paper_accepted") {
-      paperTradesLogged += 1;
+
+    for (const route of routes) {
+      const outcome = await processRouteCandidate({
+        chain,
+        paper,
+        route,
+        priceQuote,
+        priceHealth: priceService.getHealth("ETH/USD", chain.name),
+        detectedAtMs: startedAt,
+        logger,
+        runtimeHealth,
+        brain
+      });
+      if (outcome === "paper_accepted") {
+        paperTradesLogged += 1;
+      }
     }
   }
-}
-
-async function getHealthyEthQuote(
-  chain: ChainConfig,
-  priceService: PriceService,
-  runtimeHealth: RuntimeHealthTracker
-): Promise<PriceQuote | undefined> {
-  const quote = await priceService.getEthUsd(chain.name);
-  const health = priceService.getHealth("ETH/USD", chain.name);
-  runtimeHealth.recordPrice(health);
-
-  if (!quote || !health?.healthy) {
-    logger.warn(
-      {
-        event: "feed_degraded",
-        chain: chain.name,
-        priceHealth: health
-      },
-      "ETH/USD pricing unavailable"
-    );
-    return undefined;
-  }
-
-  return quote;
 }
 
 void main().catch((error: unknown) => {

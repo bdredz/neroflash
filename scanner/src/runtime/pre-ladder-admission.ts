@@ -13,6 +13,9 @@ interface PreLadderAdmissionArgs {
   priceQuote: PriceQuote;
   rejectedDirectCandidates: RejectedDirectCandidate[];
   logger: Logger;
+  scanCohort: string;
+  flashAmountUsd: number;
+  isPaperEconomicsExperiment: boolean;
 }
 
 function getSpotCheckLimit(): number {
@@ -46,7 +49,13 @@ export function selectSpotCheckCandidates(
 
 function canRunSpotCheck(candidate: RejectedDirectCandidate): boolean {
   const cooldownMs = getSpotCheckCooldownMs();
-  const key = `${candidate.chain}:${candidate.pairKey}:${candidate.entryPoolAddress}:${candidate.exitPoolAddress}`;
+  const key = [
+    candidate.chain,
+    candidate.pairKey,
+    candidate.entryPoolAddress,
+    candidate.exitPoolAddress,
+    candidate.flashAmountWei.toString(),
+  ].join(':');
   const lastRunAt = spotCheckCooldowns.get(key);
   const now = Date.now();
   if (lastRunAt && now - lastRunAt < cooldownMs) {
@@ -66,7 +75,15 @@ function getFinalQuotedOutput(route: Route, quotes: Awaited<ReturnType<typeof qu
 export async function runPreLadderAdmissionAudit(
   args: PreLadderAdmissionArgs
 ): Promise<void> {
-  const { chain, priceQuote, rejectedDirectCandidates, logger } = args;
+  const {
+    chain,
+    priceQuote,
+    rejectedDirectCandidates,
+    logger,
+    scanCohort,
+    flashAmountUsd,
+    isPaperEconomicsExperiment,
+  } = args;
   const selected = selectSpotCheckCandidates(rejectedDirectCandidates);
 
   if (selected.length === 0) {
@@ -90,6 +107,9 @@ export async function runPreLadderAdmissionAudit(
       logger.info({
         event: "pre_ladder_native_audit",
         chain: candidate.chain,
+        scanCohort,
+        configuredFlashAmountUsd: flashAmountUsd,
+        isPaperEconomicsExperiment,
         pairKey: candidate.pairKey,
         entryPoolAddress: candidate.entryPoolAddress,
         exitPoolAddress: candidate.exitPoolAddress,
@@ -110,6 +130,9 @@ export async function runPreLadderAdmissionAudit(
       logger.info({
         event: "pre_ladder_native_audit",
         chain: candidate.chain,
+        scanCohort,
+        configuredFlashAmountUsd: flashAmountUsd,
+        isPaperEconomicsExperiment,
         pairKey: candidate.pairKey,
         entryPoolAddress: candidate.entryPoolAddress,
         exitPoolAddress: candidate.exitPoolAddress,

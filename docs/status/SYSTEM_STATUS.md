@@ -9,8 +9,8 @@
 
 | Component | Status | Details |
 |-----------|--------|---------|
-| Base scanner | **Scanning (paper)** | Deployed commit `e590f9d`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
-| Arbitrum scanner | **Scanning (paper)** | Deployed commit `e590f9d`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
+| Base scanner | **Scanning (paper)** | Deployed commit `96821b0`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
+| Arbitrum scanner | **Scanning (paper)** | Deployed commit `96821b0`, active pairs observed, post-restart `directProfitable=0`, `totalRoutes=0` |
 | ZKsync scanner | **Intentionally stopped** | Requires low-activity nuance not priority now. DO NOT restart. Flag: `system_state.zksync_scanner_status` |
 | Ops agent | **Running** | Telegram bot active, factory monitors, heartbeat, trade alerts |
 | Telegram control panel | **Overhauled** | 14+ commands, /golive & /gopaper added, incident tracking |
@@ -51,7 +51,7 @@ _No P0 issues. Base contract deployed 2026-03-22._
 
 | Issue | Impact | Fix |
 |-------|--------|-----|
-| A2 live runtime pre-ladder block | Fresh post-restart scanners see active pairs, but A4.5 native spot checks confirm sampled direct candidates remain negative before the ladder | Keep A2 halted; open bounded paper-only economics tuning before reopening ladder classification |
+| A2 pre-ladder no-edge block | Fresh post-restart scanners see active pairs, but A4.5 native spot checks confirm sampled direct candidates remain negative before the ladder | Keep A2 halted; run A5 bounded paper-only economics tuning to attempt truthful funnel re-entry |
 
 ### P2 — Expected / Self-Healing
 
@@ -116,10 +116,11 @@ Plan: `zero-trust-e2e-trade-execution-plan.md` (repo root)
 | A3 | **COMPLETE** | Active observed Base + Arbitrum families verified against current config and runtime ABI mapping |
 | A4 | **COMPLETE** | Base revert decoding fixed — strips Raw Call Arguments block before selector extraction |
 | A4.5 | **COMPLETE** | Pre-ladder admission diagnostic proved sampled direct candidates stay negative under both heuristic and native quotes |
-| A5 | **PENDING / BLOCKED** | Stage 1 funnel truth report; blocked until live ladder evidence exists |
+| A5 | **CURRENT** | Bounded paper-only economics tuning to truthfully re-enter the funnel without widening live scope |
+| Stage 2 | **BLOCKED** | No live progression until A5 proves routes can reach ladder, obtain native provenance, and attempt exact sim |
 
 ## Next Steps
 
-1. **Economics tuning node** — test bounded paper-only sizing/economics adjustments now that A4.5 proved `TRUE_NO_EDGE_PRE_LADDER`
-2. **A2 re-open** — only if a bounded paper cohort starts producing `totalRoutes > 0` and reaches the ladder
-3. **A5** — only after live ladder evidence exists
+1. **A5 lane 1** — run one-variable paper-only flash-amount tuning, because pre-ladder admission is controlled by `FLASH_AMOUNT_USD` / contract cap rather than post-admission ladder bands
+2. **A5 lane 2** — only if lane 1 yields admitted routes; then inspect `MIN_PROFIT_USD` and other post-admission economics gates
+3. **A2 re-open** — only after a bounded paper cohort emits fresh `size_ladder_band` / `size_ladder_result`

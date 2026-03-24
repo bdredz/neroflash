@@ -344,3 +344,20 @@
 ### Gotchas
 - Brain review/alert quality depends on the scanner staying up long enough to emit `brain_health_*` and `brain_review_*` summaries; a fresh DB will look sparse until routes accumulate.
 - Trade records now carry applied brain metadata; if future migrations touch trade schema again, preserve `route_decision_id`, `brain_score`, `brain_confidence`, and `brain_regime` for KPI continuity.
+
+## 2026-03-24 — Reconciled A5 Economics Unlock
+
+### What changed
+- Reconciled the controlling zero-trust plan so A5 is now the active bounded paper-only economics tuning node after A4.5 proved `TRUE_NO_EDGE_PRE_LADDER`.
+- Updated system status, funnel evidence, pre-ladder evidence, milestone, and doc index to reflect `A5 [CURRENT]`, `A2 [HALT]`, and `Stage 2 [BLOCKED]`.
+- Added route-scan logging for `configuredFlashAmountUsd`, `effectiveFlashAmountWei`, `flashAmountCapSource`, and optional `paperExperimentId` so A5 cohorts are self-describing.
+
+### Decisions
+- Architecture Map: `PoolMonitor -> PriceRegistry -> findRoutes(pre-ladder admission) -> processRouteCandidate(post-admission net gate) -> SizeLadder -> NativeQuote -> Sim/TradeLogger`.
+- A5 lane 1 must change `FLASH_AMOUNT_USD` first, because pre-ladder admission depends on `flashAmount` and post-admission ladder bands cannot unlock routes by themselves.
+- `MIN_PROFIT_USD` remains a valid lane-2 lever only after a route survives admission and reaches the post-admission profitability gate.
+
+### Gotchas
+- Production runtime is still `96821b0`; the new flash-amount experiment metadata is local repo truth until a later push/deploy.
+- Shared-state actions remain blocked by the unexpected `.claude/worktrees/elated-sanderson` worktree until the operator confirms it is safe to proceed.
+- The current live sample proved no-edge at the present flash amount; A5 must not claim ladder/quote conclusions until fresh bounded paper evidence exists.
