@@ -191,6 +191,7 @@ export function initTelegramBot(): Telegraf {
       WHERE timestamp >= ?
     `).get(since) as {
       total: number; wins: number; losses: number; reverts: number;
+      paperPasses: number; simReverts: number;
       grossProfit: number | null; totalGas: number | null; netPnl: number | null;
     };
 
@@ -198,7 +199,10 @@ export function initTelegramBot(): Telegraf {
     const wins = summary.wins || 0;
     const losses = summary.losses || 0;
     const reverts = summary.reverts || 0;
-    const winPct = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
+    const paperPasses = summary.paperPasses || 0;
+    const simReverts = summary.simReverts || 0;
+    const liveTotal = wins + losses + reverts;
+    const winPct = liveTotal > 0 ? ((wins / liveTotal) * 100).toFixed(1) : '0.0';
     const grossProfit = summary.grossProfit || 0;
     const totalGas = summary.totalGas || 0;
     const netPnl = summary.netPnl || 0;
@@ -207,7 +211,15 @@ export function initTelegramBot(): Telegraf {
       return ctx.reply(`📊 TRADES · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  No trades in this window.`);
     }
 
-    let msg = `📊 TRADES · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  ${wins}W · ${losses}L · ${reverts}R · ${winPct}% WR\n  Net $${netPnl.toFixed(2)} · Gas $${totalGas.toFixed(2)}\n━━━━━━━━━━━━━━━━━━━`;
+    let msg = `📊 TRADES · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━`;
+    if (liveTotal > 0) {
+      msg += `\n  LIVE  ${wins}W · ${losses}L · ${reverts}R · ${winPct}% WR`;
+      msg += `\n  Net $${netPnl.toFixed(2)} · Gas $${totalGas.toFixed(2)}`;
+    }
+    if (paperPasses > 0 || simReverts > 0) {
+      msg += `\n  PAPER  ${paperPasses} sim-pass · ${simReverts} sim-revert`;
+    }
+    msg += `\n━━━━━━━━━━━━━━━━━━━`;
 
     const recentTrades = db.prepare(`
       SELECT t.chain, t.status, t.actual_pnl, t.gas_cost, t.route_type, t.timestamp,
@@ -221,10 +233,12 @@ export function initTelegramBot(): Telegraf {
 
     recentTrades.forEach((t) => {
       const time = new Date(t.timestamp * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-      const icon = t.actual_pnl > 0 ? '🟢' : '🔻';
-      const pnlStr = t.actual_pnl >= 0 ? `+$${t.actual_pnl.toFixed(2)}` : `-$${Math.abs(t.actual_pnl).toFixed(2)}`;
+      const isPaper = t.status === 'paper' || t.status === 'paper_reverted';
+      const tag = isPaper ? '[PAPER] ' : '';
+      const icon = isPaper ? '📋' : (t.actual_pnl > 0 ? '🟢' : '🔻');
+      const pnlStr = isPaper ? (t.status === 'paper' ? 'sim-pass' : 'sim-revert') : (t.actual_pnl >= 0 ? `+$${t.actual_pnl.toFixed(2)}` : `-$${Math.abs(t.actual_pnl).toFixed(2)}`);
       const pairName = t.dex_a && t.dex_b ? `${t.dex_a}/${t.dex_b}` : 'unknown';
-      msg += `\n${icon} ${pnlStr} · ${pairName} · ${t.chain}\n  ${t.route_type} · Gas $${t.gas_cost.toFixed(2)} · ${time}`;
+      msg += `\n${icon} ${tag}${pnlStr} · ${pairName} · ${t.chain}\n  ${t.route_type} · Gas $${t.gas_cost.toFixed(2)} · ${time}`;
     });
 
     ctx.reply(msg);
@@ -259,7 +273,7 @@ export function initTelegramBot(): Telegraf {
     const winPct = attempts > 0 ? ((wins / attempts) * 100).toFixed(1) : '0.0';
 
     if (attempts === 0) {
-      return ctx.reply(`📊 STATS · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  No trades in this window.`);
+      return ctx.reply(`📊 STATS · LIVE · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  No live trades in this window.`);
     }
 
     const avgProfit = (stats.avgProfitPerWin || 0).toFixed(2);
@@ -280,7 +294,7 @@ export function initTelegramBot(): Telegraf {
 
     const topPairName = topPair ? `${topPair.dex_a}/${topPair.dex_b} [${topPair.chain}]` : 'none';
 
-    const msg = `📊 STATS · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  WR ${winPct}% (${wins}/${attempts})\n  Avg win +$${avgProfit} · Avg gas $${avgGas}\n  Best +$${best} · Worst $${worst}\n  Top pair: ${topPairName}`;
+    const msg = `📊 STATS · LIVE · Last ${windowHours}h\n━━━━━━━━━━━━━━━━━━━\n  WR ${winPct}% (${wins}/${attempts})\n  Avg win +$${avgProfit} · Avg gas $${avgGas}\n  Best +$${best} · Worst $${worst}\n  Top pair: ${topPairName}`;
 
     ctx.reply(msg);
   });
@@ -869,7 +883,7 @@ export function initTelegramBot(): Telegraf {
     const wins = today?.wins ?? 0;
 
     ctx.reply(
-      `💰 P&L · Today\n━━━━━━━━━━━━━━━━━━━\n` +
+      `💰 P&L · LIVE · Today\n━━━━━━━━━━━━━━━━━━━\n` +
       `  Net      $${net.toFixed(2)}\n` +
       `  Gross    $${(today?.grossProfit ?? 0).toFixed(2)}\n` +
       `  Gas      -$${(today?.totalGas ?? 0).toFixed(2)}\n` +
@@ -897,7 +911,7 @@ export function initTelegramBot(): Telegraf {
     const loss = todayLoss?.totalLoss ?? 0;
 
     ctx.reply(
-      `🛡 RISK STATUS\n━━━━━━━━━━━━━━━━━━━\n` +
+      `🛡 RISK · LIVE\n━━━━━━━━━━━━━━━━━━━\n` +
       `  System    ${isKilled ? '🛑 KILLED' : isPaused ? '🔴 PAUSED' : '🟢 ACTIVE'}\n` +
       `  Max trade ${maxTrade}\n` +
       `  Daily cap ${maxDailyLoss}\n` +
