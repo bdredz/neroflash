@@ -6,7 +6,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+// NOTE: git auto-commit/push removed 2026-03-24 — caused VPS HEAD drift (P1).
+// Data still written to disk. E2E backup solution TBD.
 import { getDb, getSystemState, setSystemState } from 'neroflash-shared';
 import logger from '../logger';
 
@@ -157,21 +158,9 @@ export function runTradeExport(): { exported: number; files: string[] } {
 
   log.info({ exported: rows.length, files: writtenFiles.length, maxTs }, 'Trade export complete');
 
-  // Git: stage + commit first (avoids "unstaged changes" on pull --rebase), then sync + push
-  try {
-    const relFiles = writtenFiles.map(f => path.relative(REPO_ROOT, f));
-    execSync(`cd "${REPO_ROOT}" && git add ${relFiles.map(f => `"${f}"`).join(' ')}`, { stdio: 'pipe' });
-    execSync(
-      `cd "${REPO_ROOT}" && git commit -m "data: trade export ${new Date().toISOString().slice(0, 10)} (+${rows.length} trades)"`,
-      { stdio: 'pipe' }
-    );
-    execSync(`cd "${REPO_ROOT}" && git pull --rebase origin main`, { stdio: 'pipe', timeout: 30000 });
-    execSync(`cd "${REPO_ROOT}" && git push origin main`, { stdio: 'pipe', timeout: 30000 });
-    log.info({ files: relFiles }, 'Trade data pushed to git');
-  } catch (err) {
-    // Non-fatal: data is written locally, will retry next 30-min cycle
-    log.warn({ err: err instanceof Error ? err.message : err }, 'Git push failed — data written locally, will retry');
-  }
+  // Git auto-commit/push DISABLED — caused VPS HEAD drift (P1 issue, 2026-03-24).
+  // Trade data is preserved on disk at writtenFiles paths. E2E backup solution TBD.
+  log.info({ files: writtenFiles.map(f => path.relative(REPO_ROOT, f)) }, 'Trade data written to disk (git push disabled)');
 
   return { exported: rows.length, files: writtenFiles };
 }

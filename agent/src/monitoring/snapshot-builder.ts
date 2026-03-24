@@ -6,8 +6,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
-import { getDb, getSystemState, setSystemState, getActiveChainNames } from 'neroflash-shared';
+// NOTE: git auto-commit/push removed 2026-03-24 — caused VPS HEAD drift (P1).
+// Snapshots still written to disk. E2E backup solution TBD.
+import { getDb, getActiveChainNames } from 'neroflash-shared';
 import logger from '../logger';
 
 const log = logger.child({ component: 'snapshot-builder' });
@@ -264,26 +265,7 @@ export function runSnapshotExport(): void {
   fs.writeFileSync(filePath, JSON.stringify(snapshot, null, 2), 'utf-8');
   log.info({ date: dateKey, allTimeTotal: allTime.total }, 'Snapshot written');
 
-  // Git-push once per day only — avoid 48x/day commit noise
-  const lastPushed = getSystemState('snapshot_export_last_pushed_date');
-  if (lastPushed === dateKey) {
-    log.debug({ date: dateKey }, 'Snapshot already pushed today — skipping git push');
-    return;
-  }
-
-  try {
-    const relFile = path.relative(REPO_ROOT, filePath);
-    // Stage first to avoid "unstaged changes" error on git pull --rebase
-    execSync(`cd "${REPO_ROOT}" && git add "${relFile}"`, { stdio: 'pipe' });
-    const diff = execSync(`cd "${REPO_ROOT}" && git diff --cached --stat`, { stdio: 'pipe' }).toString();
-    if (diff.trim()) {
-      execSync(`cd "${REPO_ROOT}" && git commit -m "data: snapshot ${dateKey}"`, { stdio: 'pipe' });
-      execSync(`cd "${REPO_ROOT}" && git pull --rebase origin main`, { stdio: 'pipe', timeout: 30000 });
-      execSync(`cd "${REPO_ROOT}" && git push origin main`, { stdio: 'pipe', timeout: 30000 });
-      setSystemState('snapshot_export_last_pushed_date', dateKey);
-      log.info({ file: relFile }, 'Snapshot pushed to git');
-    }
-  } catch (err) {
-    log.warn({ err: err instanceof Error ? err.message : err }, 'Snapshot git push failed — will retry next cycle');
-  }
+  // Git auto-commit/push DISABLED — caused VPS HEAD drift (P1 issue, 2026-03-24).
+  // Snapshot is preserved on disk at filePath. E2E backup solution TBD.
+  log.info({ file: path.relative(REPO_ROOT, filePath) }, 'Snapshot written to disk (git push disabled)');
 }
