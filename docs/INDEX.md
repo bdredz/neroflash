@@ -69,6 +69,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | [archive/db-exports/2026-03-20/](archive/db-exports/2026-03-20/) | Full DB CSV exports (9 tables, 63K+ rows) |
 | [archive/chatgpt-package/](archive/chatgpt-package/) | ChatGPT-ready data package with CSVs + analysis prompt |
 | [archive/status/](archive/status/) | 2026-03-20 audit reports (system-audit, log-review, full-data-report) |
+| [archive/plans/](archive/plans/) | Superseded plans (zero-trust execution plan → replaced by spec) |
 
 ---
 
