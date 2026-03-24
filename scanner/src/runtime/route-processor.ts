@@ -1,13 +1,17 @@
 import type { BrainDecision, ChainConfig, PriceHealthSnapshot, PriceQuote, Route } from 'neroflash-shared';
-import { getSystemState } from 'neroflash-shared';
+import { getSystemState, isV1ApprovedRoute, V1_QUOTE_TARGET_AGE_MS, V1_QUOTE_HARD_REJECT_MS, V1_BLOCK_DRIFT_MAX } from 'neroflash-shared';
 import type { Logger } from 'pino';
 import { ProbabilityBrain } from '../brain/probability-brain';
 import { checkProfitability } from '../core/profitability';
 import { logTrade } from '../data/trade-logger';
 import { estimateGas } from '../execution/gas-estimator';
 import { buildArbTx } from '../execution/tx-builder';
+import { getCurrentBlock } from '../execution/native-quoter';
+import { evaluateSizeLadder } from '../core/size-ladder';
+import { getContractMaxTradeAmount } from '../execution/contract-limits';
 import { submitTransaction } from '../execution/tx-submitter';
 import { simulateTransaction } from '../execution/tx-simulator';
+import { decodeRevertReason } from '../execution/error-decoder';
 import type { RuntimeHealthTracker } from '../monitoring/runtime-health';
 import { logRouteEvent, logRouteRejection, toUsd } from './route-logging';
 
@@ -30,7 +34,12 @@ export type RouteRejectionReason =
   | 'brain_deprioritized'
   | 'brain_live_blocked'
   | 'brain_quarantine'
-  | 'dead_man_blocked';
+  | 'dead_man_blocked'
+  | 'non_v1_approved'
+  | 'stale_quote'
+  | 'submit_gate_failed'
+  | 'v1_quarantined';
+
 
 interface RouteProcessorArgs {
   brain: ProbabilityBrain;
@@ -148,9 +157,76 @@ export async function processRouteCandidate(
     return 'rejected';
   }
 
+  // Zero-trust Node 3.2: laddered sizing with native quotes
+  const quoteStartMs = Date.now();
+  try {
+    const bestBand = await evaluateSizeLadder(chain, route, priceQuote, gasEstimate.gasCostUsd);
+    if (bestBand) {
+      route.inputAmount = bestBand.sizeWei;
+      route.quoteProvenance = 'native';
+      route.nativeQuotes = bestBand.quotes;
+      route.selectedSizeBandUsd = bestBand.sizeUsd;
+      // Update step amountOutMin from native quotes
+      for (let i = 0; i < route.steps.length; i++) {
+        if (bestBand.quotes[i]) {
+          route.steps[i].amountOutMin = bestBand.quotes[i].amountOutQuoted;
+        }
+      }
+      // Update route output/profit from native quotes
+      const finalOutput = bestBand.quotes[bestBand.quotes.length - 1].amountOutQuoted;
+      route.expectedOutput = finalOutput;
+      route.expectedProfit = finalOutput > route.inputAmount ? finalOutput - route.inputAmount : 0n;
+    } else {
+      logger.debug({ pairKey: route.pairKey }, 'No positive size band found — route remains heuristic');
+    }
+  } catch (quoteErr) {
+    const quoteErrMsg = quoteErr instanceof Error ? quoteErr.message : String(quoteErr);
+    logger.warn({ err: quoteErrMsg, pairKey: route.pairKey }, 'Size ladder evaluation failed — route remains heuristic');
+  }
+
+  // Zero-trust Node 2.3: quote age gate — reject stale quotes
+  if (route.quoteProvenance === 'native' && route.nativeQuotes && route.nativeQuotes.length > 0) {
+    const quoteAgeMs = Date.now() - quoteStartMs;
+
+    if (quoteAgeMs > V1_QUOTE_HARD_REJECT_MS) {
+      brain.recordOutcome(decisionId, 'stale_quote', 0);
+      logRouteRejection(logger, chain.name, route, priceQuote, ['stale_quote'], detectedAtMs, undefined, {
+        quoteAgeMs,
+        threshold: V1_QUOTE_HARD_REJECT_MS,
+      });
+      runtimeHealth.recordRejection('stale_quote');
+      return 'rejected';
+    }
+
+    if (quoteAgeMs > V1_QUOTE_TARGET_AGE_MS) {
+      logger.warn({ quoteAgeMs, pairKey: route.pairKey, threshold: V1_QUOTE_TARGET_AGE_MS }, 'Quote age exceeds target — proceeding but degraded');
+    }
+  }
+
+  // Zero-trust Node 2.3: same-state block drift check — reject if head advanced past quote
+  if (route.quoteProvenance === 'native' && route.nativeQuotes && route.nativeQuotes.length > 0) {
+    try {
+      const currentBlock = await getCurrentBlock(chain);
+      const quoteBlock = route.nativeQuotes[0].quoteBlock;
+      const blockDrift = currentBlock - quoteBlock;
+      if (blockDrift > BigInt(V1_BLOCK_DRIFT_MAX)) {
+        brain.recordOutcome(decisionId, 'stale_quote', 0);
+        logRouteRejection(logger, chain.name, route, priceQuote, ['stale_quote'], detectedAtMs, undefined, {
+          quoteBlock: quoteBlock.toString(),
+          currentBlock: currentBlock.toString(),
+          blockDrift: blockDrift.toString(),
+        });
+        runtimeHealth.recordRejection('stale_quote');
+        return 'rejected';
+      }
+    } catch {
+      // Non-fatal: block head check failed — proceed without invalidation
+    }
+  }
+
   let txData;
   try {
-    txData = buildArbTx(route, chain);
+    txData = buildArbTx(route, chain, paper);
   } catch (error) {
     brain.recordOutcome(decisionId, 'build_failed', 0);
     logRouteRejection(logger, chain.name, route, priceQuote, ['tx_build_failed'], detectedAtMs, error, {
@@ -217,6 +293,7 @@ export async function processRouteCandidate(
       flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
       gasCostUsd: gasEstimate.gasCostUsd,
       detectedAtMs,
+      quoteStartMs,
       logger,
       runtimeHealth,
       logContext,
@@ -234,6 +311,7 @@ export async function processRouteCandidate(
     profitabilityNetPnl: profitability.netProfitUsd,
     flashFeeUsd: toUsd(profitability.flashFee, priceQuote.price),
     gasCostUsd: gasEstimate.gasCostUsd,
+    quoteStartMs,
     logger,
     runtimeHealth,
     logContext,
@@ -290,6 +368,7 @@ async function handlePaperRoute(input: {
   flashFeeUsd: number;
   gasCostUsd: number;
   detectedAtMs: number;
+  quoteStartMs: number;
   logger: Logger;
   runtimeHealth: RuntimeHealthTracker;
   logContext: RouteLogContext;
@@ -339,7 +418,26 @@ async function handlePaperRoute(input: {
     status: tradeStatus,
     detectionMs: Number(input.logContext.detectionLatencyMs),
     executionMs: simLatencyMs,
-    blockNumber: Number(simulation.blockNumber)
+    blockNumber: Number(simulation.blockNumber),
+    selectedSizeBandUsd: input.route.selectedSizeBandUsd,
+    quoteProvenance: input.route.quoteProvenance,
+    quoteAgeMs: Date.now() - input.quoteStartMs,
+    quoteBlock: input.route.nativeQuotes?.[0] ? Number(input.route.nativeQuotes[0].quoteBlock) : undefined,
+    heuristicExpectedPnl: input.profitabilityNetPnl,
+    quotedExpectedPnl: input.route.quoteProvenance === 'native' ? input.profitabilityNetPnl : undefined,
+    simulatedExecutablePnl: simulation.success ? input.profitabilityNetPnl : undefined,
+    gasCostEstimated: input.gasCostUsd,
+    flashFeeEstimated: input.flashFeeUsd,
+    ...(tradeStatus === 'paper_reverted' ? (() => {
+      const decoded = decodeRevertReason(simulation.rawError ?? simulation.revertReason);
+      return {
+        revertReasonCode: decoded.code,
+        revertReasonSelector: decoded.selector,
+        revertReasonText: decoded.text,
+        failedStepIndex: decoded.stepIndex,
+        failedAtStage: 'simulation' as const,
+      };
+    })() : {}),
   }));
   if (simulation.success) {
     input.brain.recordOutcome(input.decisionId, 'paper_success', actualPnl);
@@ -363,17 +461,97 @@ async function handleLiveRoute(input: {
   profitabilityNetPnl: number;
   flashFeeUsd: number;
   gasCostUsd: number;
+  quoteStartMs: number;
   logger: Logger;
   runtimeHealth: RuntimeHealthTracker;
   logContext: RouteLogContext;
   brain: ProbabilityBrain;
   decisionId: number;
   evaluation: ReturnType<ProbabilityBrain['evaluate']>;
-}): Promise<'live_submitted'> {
+}): Promise<'live_submitted' | 'rejected'> {
+  // ====================================================================
+  // Zero-trust Node 5.2: Final submit gate
+  // Every condition must pass. Any failure = reject with audit trail.
+  // ====================================================================
+  const gateFailures: string[] = [];
+
+  // 1. Route allowlisted
+  if (!isV1ApprovedRoute(input.route, input.chain.name)) {
+    gateFailures.push('route_not_v1_approved');
+  }
+
+  // 2. Native quote available
+  if (input.route.quoteProvenance !== 'native' || !input.route.nativeQuotes?.length) {
+    gateFailures.push('no_native_quote');
+  }
+
+  // 3. Quote fresh (< V1_QUOTE_HARD_REJECT_MS)
+  const quoteAge = Date.now() - input.quoteStartMs;
+  if (quoteAge > V1_QUOTE_HARD_REJECT_MS) {
+    gateFailures.push(`quote_stale_${quoteAge}ms`);
+  }
+
+  // 4. State unchanged (block drift ≤ V1_BLOCK_DRIFT_MAX)
+  if (input.route.nativeQuotes?.length) {
+    try {
+      const currentBlock = await getCurrentBlock(input.chain);
+      const drift = currentBlock - input.route.nativeQuotes[0].quoteBlock;
+      if (drift > BigInt(V1_BLOCK_DRIFT_MAX)) {
+        gateFailures.push(`block_drift_${drift}`);
+      }
+    } catch {
+      gateFailures.push('block_check_failed');
+    }
+  }
+
+  // 5. Size under contract cap
+  const contractMax = await getContractMaxTradeAmount(input.chain);
+  if (contractMax && input.route.inputAmount > contractMax) {
+    gateFailures.push('size_exceeds_contract_cap');
+  }
+
+  // 6. Exact sim passed (tx was already built — if we got here, buildArbTx succeeded)
+  // Sim is done separately for live after gate passes
+
+  // 7. Quoted expected net > configured floor
+  const V1_NET_FLOOR_USD = Number(process.env.V1_NET_FLOOR_USD ?? 5);
+  if (input.profitabilityNetPnl < V1_NET_FLOOR_USD) {
+    gateFailures.push(`net_below_floor_${input.profitabilityNetPnl.toFixed(2)}_vs_${V1_NET_FLOOR_USD}`);
+  }
+
+  if (gateFailures.length > 0) {
+    input.logger.warn({
+      pairKey: input.route.pairKey,
+      chain: input.chain.name,
+      gateFailures,
+    }, 'Submit gate REJECTED — trade not submitted');
+    input.brain.recordOutcome(input.decisionId, 'submit_gate_failed', 0);
+    input.runtimeHealth.recordRejection('submit_gate_failed');
+    return 'rejected';
+  }
+
+  input.logger.info({
+    pairKey: input.route.pairKey,
+    chain: input.chain.name,
+    quoteAge,
+    netProfitUsd: input.profitabilityNetPnl,
+    sizeBandUsd: input.route.selectedSizeBandUsd,
+  }, 'Submit gate PASSED — proceeding to execution');
+
   const executionStartedAt = Date.now();
   const result = await submitTransaction(input.txData, input.chain);
   logRouteEvent(input.logger, 'route_live_submitted', { ...input.logContext, txHash: result.txHash });
   const actualPnl = toUsd(result.actualProfit, input.priceQuote.price);
+
+  // Node 6.2: Realized reconciliation — compute actual gas and flash fee from receipt
+  const gasCostRealizedWei = result.gasUsed * result.effectiveGasPrice;
+  const gasCostRealizedUsd = toUsd(gasCostRealizedWei, input.priceQuote.price);
+  const FLASH_FEE_BPS = 5n;
+  const flashFeeRealizedWei = (input.route.inputAmount * FLASH_FEE_BPS) / 10_000n;
+  const flashFeeRealizedUsd = toUsd(flashFeeRealizedWei, input.priceQuote.price);
+  // Realized net = actual profit from event - realized gas - realized flash fee
+  const realizedNetUsd = actualPnl - gasCostRealizedUsd - flashFeeRealizedUsd;
+
   logTradeSafely(input.runtimeHealth, () => logTrade({
     chain: input.chain.name,
     route: input.route,
@@ -393,7 +571,18 @@ async function handleLiveRoute(input: {
     status: result.status,
     detectionMs: Number(input.logContext.detectionLatencyMs),
     executionMs: Date.now() - executionStartedAt,
-    blockNumber: result.blockNumber
+    blockNumber: result.blockNumber,
+    selectedSizeBandUsd: input.route.selectedSizeBandUsd,
+    quoteProvenance: input.route.quoteProvenance,
+    quoteAgeMs: Date.now() - input.quoteStartMs,
+    quoteBlock: input.route.nativeQuotes?.[0] ? Number(input.route.nativeQuotes[0].quoteBlock) : undefined,
+    heuristicExpectedPnl: input.profitabilityNetPnl,
+    quotedExpectedPnl: input.route.quoteProvenance === 'native' ? input.profitabilityNetPnl : undefined,
+    gasCostEstimated: input.gasCostUsd,
+    gasCostRealized: gasCostRealizedUsd,
+    flashFeeEstimated: input.flashFeeUsd,
+    flashFeeRealized: flashFeeRealizedUsd,
+    realizedPnl: realizedNetUsd,
   }));
   input.brain.recordOutcome(input.decisionId, result.status, actualPnl);
   logRouteEvent(
@@ -413,6 +602,13 @@ function getGuardrailRejections(
   detectedAtMs: number
 ): RouteRejectionReason[] {
   const reasons: RouteRejectionReason[] = [];
+
+  // V1 scope lock: defense-in-depth — reject anything route-finder should have already filtered
+  if (!isV1ApprovedRoute(route, chain.name)) {
+    reasons.push('non_v1_approved');
+    return reasons; // early return — no point evaluating further
+  }
+
   const chainMaxAge = chain.priceMaxAgeMs ?? Number(process.env.PRICE_MAX_AGE_MS ?? 1_800_000);
   if (priceQuote.freshnessMs > chainMaxAge) {
     reasons.push('stale_price');

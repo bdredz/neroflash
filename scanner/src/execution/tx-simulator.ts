@@ -13,6 +13,7 @@ export interface SimulationResult {
   blockNumber: bigint;
   latencyMs: number;
   revertReason?: string;
+  rawError?: unknown;
 }
 
 export interface SimulateTxData {
@@ -92,7 +93,8 @@ export async function simulateTransaction(
       success: false,
       blockNumber,
       latencyMs: Date.now() - startedAt,
-      revertReason
+      revertReason,
+      rawError: error,
     };
   }
 }

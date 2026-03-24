@@ -23,6 +23,94 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// --- Node 0.2: V1 Milestone Metrics ---
+function computeV1MilestoneMetrics(db: ReturnType<typeof getDb>, cutoff24h: number): {
+  quotedToSimPassRate: number | null;
+  simToSubmitRate: number | null;
+  realizedNetDaily: number;
+  revertReasonDistribution: unknown[];
+  staleRejectionRate: number | null;
+  sizeBandEv: unknown[];
+} {
+  // 1. quotedToSimPassRate: paper / (paper + paper_reverted)
+  const simRow = db.prepare(`
+    SELECT
+      SUM(CASE WHEN status = 'paper' THEN 1 ELSE 0 END) as simPass,
+      SUM(CASE WHEN status IN ('paper', 'paper_reverted') THEN 1 ELSE 0 END) as simTotal
+    FROM trades WHERE timestamp >= ? AND status IN ('paper', 'paper_reverted')
+  `).get(cutoff24h) as { simPass: number; simTotal: number };
+
+  const quotedToSimPassRate = simRow.simTotal > 0
+    ? Math.round((simRow.simPass / simRow.simTotal) * 10000) / 10000
+    : null;
+
+  // 2. simToSubmitRate: live_attempts / (paper_pass + live_attempts)
+  const submitRow = db.prepare(`
+    SELECT
+      SUM(CASE WHEN status = 'paper' THEN 1 ELSE 0 END) as paperPass,
+      SUM(CASE WHEN status IN ('success', 'reverted', 'failed') THEN 1 ELSE 0 END) as liveAttempts
+    FROM trades WHERE timestamp >= ?
+  `).get(cutoff24h) as { paperPass: number; liveAttempts: number };
+
+  const submitDenom = (submitRow.paperPass ?? 0) + (submitRow.liveAttempts ?? 0);
+  const simToSubmitRate = submitDenom > 0
+    ? Math.round(((submitRow.liveAttempts ?? 0) / submitDenom) * 10000) / 10000
+    : null;
+
+  // 3. realizedNetDaily: SUM(realized_pnl - gas costs - flash fees) from live trades only.
+  // Prefers split provenance fields when available, falls back to legacy fields.
+  const pnlRow = db.prepare(`
+    SELECT ROUND(COALESCE(SUM(
+      COALESCE(realized_pnl, actual_pnl)
+      - COALESCE(gas_cost_realized, gas_cost)
+      - COALESCE(flash_fee_realized, flash_fee)
+    ), 0), 6) as realizedNet
+    FROM trades
+    WHERE timestamp >= ? AND status IN ('success', 'reverted', 'failed')
+  `).get(cutoff24h) as { realizedNet: number };
+
+  const realizedNetDaily = pnlRow.realizedNet ?? 0;
+
+  // 4. revertReasonDistribution: breakdown of failure reasons for failed/reverted trades
+  let revertReasonDistribution: unknown[] = [];
+  try {
+    const rows = db.prepare(`
+      SELECT revert_reason_code as code, COUNT(*) as count
+      FROM trades
+      WHERE timestamp >= ? AND status IN ('paper_reverted', 'reverted', 'failed') AND revert_reason_code IS NOT NULL
+      GROUP BY revert_reason_code
+      ORDER BY count DESC
+    `).all(cutoff24h);
+    revertReasonDistribution = rows;
+  } catch {
+    revertReasonDistribution = [];
+  }
+
+  // 5. staleRejectionRate: route_decisions with stale_price rejection / total decisions
+  const staleRow = db.prepare(`
+    SELECT
+      SUM(CASE WHEN rejection_reasons_json LIKE '%stale_price%' THEN 1 ELSE 0 END) as staleCount,
+      COUNT(*) as total
+    FROM route_decisions WHERE timestamp >= ?
+  `).get(cutoff24h) as { staleCount: number; total: number };
+
+  const staleRejectionRate = staleRow.total > 0
+    ? Math.round(((staleRow.staleCount ?? 0) / staleRow.total) * 10000) / 10000
+    : null;
+
+  // 6. sizeBandEv: placeholder — depends on Node 3.2 (size ladder)
+  const sizeBandEv: unknown[] = [];
+
+  return {
+    quotedToSimPassRate,
+    simToSubmitRate,
+    realizedNetDaily,
+    revertReasonDistribution,
+    staleRejectionRate,
+    sizeBandEv,
+  };
+}
+
 export function runSnapshotExport(): void {
   const db = getDb();
   const now = Math.floor(Date.now() / 1000);
@@ -149,6 +237,8 @@ export function runSnapshotExport(): void {
     });
   }
 
+  const v1MilestoneMetrics = computeV1MilestoneMetrics(db, now - w24h);
+
   const snapshot = {
     generatedAt: new Date().toISOString(),
     date: dateKey,
@@ -160,6 +250,7 @@ export function runSnapshotExport(): void {
     brainStats,
     pipelineLatency: { ...pipelineLatency, p50Ms: p50, p95Ms: p95 },
     pnlTrajectory7d,
+    v1MilestoneMetrics,
   };
 
   ensureDir(SNAPSHOTS_DIR);

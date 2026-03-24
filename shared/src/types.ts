@@ -37,6 +37,7 @@ export interface DexConfig {
   dexTypeId: number;
   defaultFeeBps: number;
   chainId: number;
+  quoterAddress?: string;
 }
 
 export interface TokenConfig {
@@ -90,6 +91,17 @@ export interface ArbParams {
 
 export type RouteType = 'direct' | 'triangular' | 'cross-dex-type' | 'stablecoin-micro';
 export type RouteSource = 'onchain_direct' | 'triangular' | 'oracle_staleness';
+export type QuoteProvenance = 'heuristic' | 'native';
+
+export interface NativeQuote {
+  amountIn: bigint;
+  amountOutQuoted: bigint;
+  quoteSource: string;         // e.g. 'uniswap_v3_quoter', 'aerodrome_cl_quoter', 'camelot_algebra_quoter'
+  quoteLatencyMs: number;
+  quoteBlock: bigint;
+  quoterAddress: string;
+  poolAddress?: string;
+}
 
 export interface Route {
   type: RouteType;
@@ -103,6 +115,9 @@ export interface Route {
   poolAddresses: string[];
   tokenPath: string[];
   pairId?: number;
+  quoteProvenance: QuoteProvenance;
+  nativeQuotes?: NativeQuote[];  // One per step, populated when provenance = 'native'
+  selectedSizeBandUsd?: number;  // Which size band was selected
 }
 
 // --- Trade (DB row) ---
@@ -131,6 +146,23 @@ export interface Trade {
   detectionMs: number;
   executionMs: number;
   blockNumber: number;
+  revertReasonCode?: string;
+  revertReasonSelector?: string;
+  revertReasonText?: string;
+  failedStepIndex?: number;
+  failedAtStage?: string;
+  selectedSizeBandUsd?: number;
+  quoteProvenance?: string;    // 'heuristic' | 'native'
+  quoteAgeMs?: number;         // Age of quote at simulation time
+  quoteBlock?: number;         // Block number when quote was obtained
+  heuristicExpectedPnl?: number;
+  quotedExpectedPnl?: number;
+  simulatedExecutablePnl?: number;
+  realizedPnl?: number;
+  gasCostEstimated?: number;
+  gasCostRealized?: number;
+  flashFeeEstimated?: number;
+  flashFeeRealized?: number;
 }
 
 // --- Pair Lifecycle ---

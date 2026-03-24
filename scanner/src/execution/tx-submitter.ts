@@ -22,6 +22,7 @@ export interface TradeResult {
   status: "success" | "reverted" | "failed";
   actualProfit: bigint;
   gasUsed: bigint;
+  effectiveGasPrice: bigint;
 }
 
 export interface SubmitTxData {
@@ -72,7 +73,8 @@ export async function submitTransaction(
         blockNumber: Number(receipt.blockNumber),
         status,
         actualProfit,
-        gasUsed: receipt.gasUsed
+        gasUsed: receipt.gasUsed,
+        effectiveGasPrice: receipt.effectiveGasPrice,
       };
     } catch (error) {
       throw new Error(

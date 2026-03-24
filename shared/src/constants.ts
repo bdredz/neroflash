@@ -61,6 +61,13 @@ export const AAVE_POOLS: Record<string, string> = {
   zksync: '0x78e30497A3c7527d953C6B1E3541b021A98Ac43c',
 };
 
+/** V1 zero-trust execution-grade freshness thresholds */
+export const V1_QUOTE_TARGET_AGE_MS = 250;
+export const V1_QUOTE_HARD_REJECT_MS = 750;
+export const V1_BLOCK_DRIFT_MAX = 2;
+export const V1_PIPELINE_LATENCY_WARN_MS = 500;
+export const V1_PIPELINE_LATENCY_FAIL_MS = 2000;
+
 // --- DEX Configurations ---
 
 export const DEXES: DexConfig[] = [
@@ -73,6 +80,7 @@ export const DEXES: DexConfig[] = [
     dexTypeId: 1, // V3-style single
     defaultFeeBps: 30,
     chainId: 8453,
+    quoterAddress: '0x254cF9E1E6e233aa1AC962CB9B05b2cfeAaE15b0',
   },
   {
     name: 'Uniswap V3 (Base)',
@@ -82,6 +90,7 @@ export const DEXES: DexConfig[] = [
     dexTypeId: 1,
     defaultFeeBps: 30,
     chainId: 8453,
+    quoterAddress: '0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a',
   },
   // Arbitrum
   {
@@ -92,6 +101,7 @@ export const DEXES: DexConfig[] = [
     dexTypeId: 1,
     defaultFeeBps: 30,
     chainId: 42161,
+    quoterAddress: '0x61fFE014bA17989E743c5F6cB21bF9697530B21e',
   },
   {
     name: 'Camelot V3',
@@ -101,6 +111,7 @@ export const DEXES: DexConfig[] = [
     dexTypeId: 1,
     defaultFeeBps: 30,
     chainId: 42161,
+    quoterAddress: '0xB27308f9F90D607463bb33eA1BeBb41C27CE5AB6',
   },
   // ZKsync
   {

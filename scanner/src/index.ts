@@ -125,7 +125,7 @@ async function evaluateRoutes(
     return;
   }
 
-  const flashAmount = getFlashAmountWei(priceQuote);
+  const flashAmount = await getFlashAmountWei(priceQuote, chain);
   const scanResult = findRoutes(registry, chain.name, flashAmount);
   const { routes, stats } = scanResult;
   routesEvaluated += routes.length;
@@ -140,6 +140,7 @@ async function evaluateRoutes(
       directProfitable: stats.directProfitable,
       triangularFirstLegs: stats.triangularFirstLegs,
       triangularProfitable: stats.triangularProfitable,
+      v1FilteredNonApproved: stats.v1FilteredNonApproved,
       totalRoutes: routes.length
     },
     "route scan complete"

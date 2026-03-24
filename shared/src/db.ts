@@ -297,6 +297,23 @@ function createSchema(): void {
   ensureColumn('trades', 'brain_regime', 'TEXT');
   ensureColumn('trades', 'brain_policy_version', 'TEXT');
   ensureColumn('trades', 'route_decision_id', 'INTEGER');
+  ensureColumn('trades', 'revert_reason_code', 'TEXT');
+  ensureColumn('trades', 'revert_reason_selector', 'TEXT');
+  ensureColumn('trades', 'revert_reason_text', 'TEXT');
+  ensureColumn('trades', 'failed_step_index', 'INTEGER');
+  ensureColumn('trades', 'failed_at_stage', 'TEXT');
+  ensureColumn('trades', 'selected_size_band_usd', 'REAL');
+  ensureColumn('trades', 'quote_provenance', 'TEXT');
+  ensureColumn('trades', 'quote_age_ms', 'REAL');
+  ensureColumn('trades', 'quote_block', 'INTEGER');
+  ensureColumn('trades', 'heuristic_expected_pnl', 'REAL');
+  ensureColumn('trades', 'quoted_expected_pnl', 'REAL');
+  ensureColumn('trades', 'simulated_executable_pnl', 'REAL');
+  ensureColumn('trades', 'realized_pnl', 'REAL');
+  ensureColumn('trades', 'gas_cost_estimated', 'REAL');
+  ensureColumn('trades', 'gas_cost_realized', 'REAL');
+  ensureColumn('trades', 'flash_fee_estimated', 'REAL');
+  ensureColumn('trades', 'flash_fee_realized', 'REAL');
 
   ensureColumn('route_decisions', 'route_key', "TEXT NOT NULL DEFAULT ''");
   ensureColumn('route_decisions', 'decision_source', "TEXT NOT NULL DEFAULT 'brain'");
@@ -404,12 +421,20 @@ const _insertTrade = (): Database.Statement =>
       fingerprint, brain_score, brain_confidence, brain_decision, brain_regime,
       route_decision_id, brain_policy_version, flash_amount, expected_pnl,
       actual_pnl, gas_cost, flash_fee, tx_hash, status, detection_ms,
-      execution_ms, block_number)
+      execution_ms, block_number, revert_reason_code, revert_reason_selector,
+      revert_reason_text, failed_step_index, failed_at_stage, selected_size_band_usd,
+      quote_provenance, quote_age_ms, quote_block,
+      heuristic_expected_pnl, quoted_expected_pnl, simulated_executable_pnl, realized_pnl,
+      gas_cost_estimated, gas_cost_realized, flash_fee_estimated, flash_fee_realized)
     VALUES (@chain, @timestamp, @pairId, @routeType, @routeSource,
       @fingerprint, @brainScore, @brainConfidence, @brainDecision, @brainRegime,
       @routeDecisionId, @brainPolicyVersion, @flashAmount, @expectedPnl,
       @actualPnl, @gasCost, @flashFee, @txHash, @status, @detectionMs,
-      @executionMs, @blockNumber)
+      @executionMs, @blockNumber, @revertReasonCode, @revertReasonSelector,
+      @revertReasonText, @failedStepIndex, @failedAtStage, @selectedSizeBandUsd,
+      @quoteProvenance, @quoteAgeMs, @quoteBlock,
+      @heuristicExpectedPnl, @quotedExpectedPnl, @simulatedExecutablePnl, @realizedPnl,
+      @gasCostEstimated, @gasCostRealized, @flashFeeEstimated, @flashFeeRealized)
   `);
 
 export function insertTrade(trade: Omit<Trade, 'id'>): number {
@@ -423,6 +448,23 @@ export function insertTrade(trade: Omit<Trade, 'id'>): number {
     brainRegime: trade.brainRegime ?? '',
     routeDecisionId: trade.routeDecisionId ?? null,
     brainPolicyVersion: trade.brainPolicyVersion ?? '',
+    revertReasonCode: trade.revertReasonCode ?? null,
+    revertReasonSelector: trade.revertReasonSelector ?? null,
+    revertReasonText: trade.revertReasonText ?? null,
+    failedStepIndex: trade.failedStepIndex ?? null,
+    failedAtStage: trade.failedAtStage ?? null,
+    selectedSizeBandUsd: trade.selectedSizeBandUsd ?? null,
+    quoteProvenance: trade.quoteProvenance ?? null,
+    quoteAgeMs: trade.quoteAgeMs ?? null,
+    quoteBlock: trade.quoteBlock ?? null,
+    heuristicExpectedPnl: trade.heuristicExpectedPnl ?? null,
+    quotedExpectedPnl: trade.quotedExpectedPnl ?? null,
+    simulatedExecutablePnl: trade.simulatedExecutablePnl ?? null,
+    realizedPnl: trade.realizedPnl ?? null,
+    gasCostEstimated: trade.gasCostEstimated ?? null,
+    gasCostRealized: trade.gasCostRealized ?? null,
+    flashFeeEstimated: trade.flashFeeEstimated ?? null,
+    flashFeeRealized: trade.flashFeeRealized ?? null,
   });
   return result.lastInsertRowid as number;
 }

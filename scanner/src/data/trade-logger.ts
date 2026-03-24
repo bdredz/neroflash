@@ -21,6 +21,23 @@ export interface TradeLogInput {
   detectionMs: number;
   executionMs: number;
   blockNumber: number;
+  revertReasonCode?: string;
+  revertReasonSelector?: string;
+  revertReasonText?: string;
+  failedStepIndex?: number;
+  failedAtStage?: string;
+  selectedSizeBandUsd?: number;
+  quoteProvenance?: string;
+  quoteAgeMs?: number;
+  quoteBlock?: number;
+  heuristicExpectedPnl?: number;
+  quotedExpectedPnl?: number;
+  simulatedExecutablePnl?: number;
+  realizedPnl?: number;
+  gasCostEstimated?: number;
+  gasCostRealized?: number;
+  flashFeeEstimated?: number;
+  flashFeeRealized?: number;
 }
 
 /**
@@ -93,6 +110,23 @@ export function logTrade(input: TradeLogInput): number {
     status: input.status,
     detectionMs: input.detectionMs,
     executionMs: input.executionMs,
-    blockNumber: input.blockNumber
+    blockNumber: input.blockNumber,
+    revertReasonCode: input.revertReasonCode,
+    revertReasonSelector: input.revertReasonSelector,
+    revertReasonText: input.revertReasonText,
+    failedStepIndex: input.failedStepIndex,
+    failedAtStage: input.failedAtStage,
+    selectedSizeBandUsd: input.selectedSizeBandUsd,
+    quoteProvenance: input.quoteProvenance,
+    quoteAgeMs: input.quoteAgeMs,
+    quoteBlock: input.quoteBlock,
+    heuristicExpectedPnl: input.heuristicExpectedPnl,
+    quotedExpectedPnl: input.quotedExpectedPnl,
+    simulatedExecutablePnl: input.simulatedExecutablePnl,
+    realizedPnl: input.realizedPnl,
+    gasCostEstimated: input.gasCostEstimated,
+    gasCostRealized: input.gasCostRealized,
+    flashFeeEstimated: input.flashFeeEstimated,
+    flashFeeRealized: input.flashFeeRealized,
   });
 }

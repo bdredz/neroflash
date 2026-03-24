@@ -1,4 +1,4 @@
-import { getDb, type PoolState, type Route, type SwapStep } from "neroflash-shared";
+import { getDb, type PoolState, type Route, type SwapStep, isV1ApprovedBridgeToken } from "neroflash-shared";
 import { getChainConfig } from "../config/chains";
 import { getDexConfigByName } from "../config/dexes";
 import { PriceRegistry } from "./price-registry";
@@ -13,6 +13,7 @@ export interface RouteScanStats {
   directProfitable: number;
   triangularFirstLegs: number;
   triangularProfitable: number;
+  v1FilteredNonApproved: number;
 }
 
 export interface RouteScanResult {
@@ -29,15 +30,21 @@ export function findRoutes(
   const pools = registry.getAllPools(chain);
 
   const directResult = findDirectRoutes(registry, chain, weth, flashAmount);
-  const triangularResult = findTriangularRoutes(
-    registry,
-    pools,
-    chain,
-    weth,
-    flashAmount
-  );
 
-  const routes = [...directResult.routes, ...triangularResult.routes].sort(
+  // V1 scope lock: filter to approved bridge tokens only (WETH/USDC direct)
+  // Triangular routes are skipped entirely during V1.
+  const v1Routes: Route[] = [];
+  let v1FilteredNonApproved = 0;
+  for (const route of directResult.routes) {
+    const bridgeToken = route.tokenPath[1];
+    if (isV1ApprovedBridgeToken(chain, bridgeToken)) {
+      v1Routes.push(route);
+    } else {
+      v1FilteredNonApproved++;
+    }
+  }
+
+  const routes = v1Routes.sort(
     (left, right) => Number(right.expectedProfit - left.expectedProfit)
   );
 
@@ -47,8 +54,9 @@ export function findRoutes(
       poolsScanned: pools.length,
       directCandidatePairs: directResult.candidatePairs,
       directProfitable: directResult.routes.length,
-      triangularFirstLegs: triangularResult.firstLegs,
-      triangularProfitable: triangularResult.routes.length
+      triangularFirstLegs: 0,
+      triangularProfitable: 0,
+      v1FilteredNonApproved
     }
   };
 }
@@ -225,7 +233,8 @@ function createRoute(
     pairKey,
     poolAddresses,
     tokenPath,
-    pairId
+    pairId,
+    quoteProvenance: 'heuristic' as const
   };
 }
 

@@ -3,6 +3,7 @@ import { parseEther } from 'viem';
 import { getDexConfigByName } from '../config/dexes';
 import type { PoolMonitor } from '../core/pool-monitor';
 import type { Logger } from 'pino';
+import { getEffectiveMaxFlashAmount } from '../execution/contract-limits';
 
 export interface CliArgs {
   chain: string;
@@ -39,9 +40,12 @@ export function seedPools(monitor: PoolMonitor, chain: string): void {
   }
 }
 
-export function getFlashAmountWei(priceQuote: PriceQuote): bigint {
+export async function getFlashAmountWei(priceQuote: PriceQuote, chain: ChainConfig): Promise<bigint> {
   const flashAmountUsd = Number(process.env.FLASH_AMOUNT_USD ?? MAX_FLASH_AMOUNT);
-  return parseEther((flashAmountUsd / priceQuote.price).toFixed(6));
+  const configMaxWei = parseEther((flashAmountUsd / priceQuote.price).toFixed(6));
+
+  const { effectiveMaxWei } = await getEffectiveMaxFlashAmount(chain, configMaxWei);
+  return effectiveMaxWei;
 }
 
 /**

@@ -3,10 +3,6 @@
 // Incremental JSONL export of all trades to data/trades/YYYY-MM-DD.jsonl.
 // Runs on every 30-min audit cycle + on startup.
 // Commits and pushes to git so any session can run E2E analysis without SSH.
-//
-// NOTE: revertReason is always null — the trades table has no revert_reason column.
-// The field is only transient in SimulationResult (never persisted). Add a schema
-// migration if revert_reason tracking is required in future.
 
 import fs from 'fs';
 import path from 'path';
@@ -52,6 +48,23 @@ interface RawTradeRow {
   detection_ms: number;
   execution_ms: number;
   block_number: number;
+  revert_reason_code: string | null;
+  revert_reason_selector: string | null;
+  revert_reason_text: string | null;
+  failed_step_index: number | null;
+  failed_at_stage: string | null;
+  selected_size_band_usd: number | null;
+  quote_provenance: string | null;
+  quote_age_ms: number | null;
+  quote_block: number | null;
+  heuristic_expected_pnl: number | null;
+  quoted_expected_pnl: number | null;
+  simulated_executable_pnl: number | null;
+  realized_pnl: number | null;
+  gas_cost_estimated: number | null;
+  gas_cost_realized: number | null;
+  flash_fee_estimated: number | null;
+  flash_fee_realized: number | null;
 }
 
 function rowToRecord(row: RawTradeRow): Record<string, unknown> {
@@ -80,8 +93,23 @@ function rowToRecord(row: RawTradeRow): Record<string, unknown> {
     detectionMs: row.detection_ms,
     executionMs: row.execution_ms,
     blockNumber: row.block_number,
-    // revert_reason not persisted in DB — always null until schema migration
-    revertReason: null,
+    revertReasonCode: row.revert_reason_code,
+    revertReasonSelector: row.revert_reason_selector,
+    revertReasonText: row.revert_reason_text,
+    failedStepIndex: row.failed_step_index,
+    failedAtStage: row.failed_at_stage,
+    selectedSizeBandUsd: row.selected_size_band_usd,
+    quoteProvenance: row.quote_provenance,
+    quoteAgeMs: row.quote_age_ms,
+    quoteBlock: row.quote_block,
+    heuristicExpectedPnl: row.heuristic_expected_pnl,
+    quotedExpectedPnl: row.quoted_expected_pnl,
+    simulatedExecutablePnl: row.simulated_executable_pnl,
+    realizedPnl: row.realized_pnl,
+    gasCostEstimated: row.gas_cost_estimated,
+    gasCostRealized: row.gas_cost_realized,
+    flashFeeEstimated: row.flash_fee_estimated,
+    flashFeeRealized: row.flash_fee_realized,
   };
 }
 
