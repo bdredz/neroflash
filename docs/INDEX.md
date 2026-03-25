@@ -65,7 +65,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | Directory | Contents |
 |-----------|----------|
 | [kb/trade-execution/audits/](kb/trade-execution/audits/) | actualPnl contamination audit (Rev 3), Arbitrum quoter config, Base revert decoding, native quote audit |
-| [kb/trade-execution/evidence/](kb/trade-execution/evidence/) | Paper funnel + pre-ladder admission diagnostics (2026-03-24) |
+| [kb/trade-execution/evidence/](kb/trade-execution/evidence/) | Paper funnel + pre-ladder admission diagnostics (2026-03-24); A6.1 fee-tier truth restoration evidence — `FEE_STRUCTURE_PRIMARY` (2026-03-25) |
 | [kb/trade-execution/milestones/](kb/trade-execution/milestones/) | Stage 1 C3 interim milestone, scale gate, stage exit criteria, V1 live micro-size verification protocol (Node 8.2) |
 
 ## 8. Archive (historical, do not read unless specifically needed)

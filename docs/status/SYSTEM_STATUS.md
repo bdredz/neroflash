@@ -1,7 +1,7 @@
 # NeroFlash System Status
 
 > Current production state. Read this before any operational task.
-> Last updated: 2026-03-24
+> Last updated: 2026-03-25
 
 ---
 
@@ -51,7 +51,7 @@ _No P0 issues. Base contract deployed 2026-03-22._
 
 | Issue | Impact | Fix |
 |-------|--------|-----|
-| A2/A5 economics block | Ladder reached intermittently (1,373 band events pre-restart) but ALL bands negative; A5 $5k cohort proved loss is proportional (~1.29%) — flash amount is not the variable | Operator decision needed: wait for market dislocation, expand pair universe, or analyze pool fee tiers |
+| A2/A6.1 economics block | A5 proved round-trip loss ~1.29%; A6.1 proved 6/8 V3 pools had corrupted feeBps (default 30 for all). Fee-truth restoration cut heuristic drag ~95% (best combo 1+5 bps = ~0.05%). Routes still blocked pre-ladder — remaining drag is real price spread, not fee contamination. | Operator decision needed: wait for market dislocation, expand pair universe, or explore cross-DEX routes |
 | VPS git HEAD drift | Trade exporter + snapshot builder auto-commit `data/` to VPS git, causing VPS HEAD to diverge from origin/main within seconds of every deploy | Root cause: `agent/src/monitoring/trade-exporter.ts:163-165` and `snapshot-builder.ts:277-284`. Fix options: (1) write data outside repo, (2) gitignore data/ on VPS, (3) stop git-committing exports |
 
 ### P2 — Expected / Self-Healing
@@ -77,6 +77,7 @@ _No P0 issues. Base contract deployed 2026-03-22._
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-03-25 | `44a567c` | feat(a6.1): fee-tier truth restoration + telemetry — 6/8 V3 pools corrected via on-chain `fee()`, 95% drag reduction proven, `FEE_STRUCTURE_PRIMARY` classification |
 | 2026-03-24 | `5e15c55` | docs + feat: doc remediation (INDEX trimmed, orphan fixed) + bounded paper economics cohorts; VPS reset from diverged state, 3-way sync restored |
 | 2026-03-24 | `96821b0` | feat: add pre-ladder admission diagnostics; deployed to VPS, live rejects + native spot checks classify `TRUE_NO_EDGE_PRE_LADDER` |
 | 2026-03-24 | `e590f9d` | fix: align zero-trust A2-A4 repo truth; deployed to VPS, scanners restarted, A2 still halted pre-ladder |
@@ -119,12 +120,13 @@ Plan: `zero-trust-e2e-trade-execution-plan.md` (repo root)
 | A4 | **COMPLETE** | Base revert decoding fixed — strips Raw Call Arguments block before selector extraction |
 | A4.5 | **COMPLETE** | Pre-ladder admission diagnostic proved sampled direct candidates stay negative under both heuristic and native quotes |
 | A5 | **COMPLETE** | $5k cohort experiment: `NO_CHANGE_PRE_LADDER` — round-trip loss proportional (~1.29%) at all flash sizes; flash amount is not the controlling variable |
-| Stage 2 | **BLOCKED** | Economics question escalated to operator — flash amount exhausted, need strategy decision on pair universe or market timing |
+| A6.1 | **COMPLETE** | Fee-tier truth restoration: `FEE_STRUCTURE_PRIMARY` — 6/8 V3 pools had corrupted feeBps (all defaulting to 30). On-chain `fee()` query fix cuts heuristic drag ~95%. Best combo (1+5 bps) ≈ 0.05% loss. Still pre-ladder; remaining drag is real price spread |
+| Stage 2 | **BLOCKED** | Fee contamination eliminated. Remaining drag (~0.05%) is structural. Operator decision needed on next move |
 
 ## Next Steps
 
-1. **Operator decision required** — A5 flash-amount variable exhausted; round-trip loss proportional at all sizes; three options:
+1. **Operator decision required** — fee contamination eliminated (A6.1); remaining ~0.05% drag is structural price spread; options:
    - (a) Keep scanners running, wait for market dislocation windows to produce positive ladder bands
-   - (b) Bounded pair-universe expansion — test whether other pool pairs have better round-trip economics
-   - (c) Pool fee-tier analysis — determine if the ~1.29% round-trip cost is inherent or if lower-fee pools exist
+   - (b) A6.2: Expanded pair-universe — test cross-DEX routes (Uniswap V3 ↔ Aerodrome) with corrected fee truth
+   - (c) Aerodrome Slipstream fix — investigate `fee()` ABI difference for Slipstream pools (`feeSource: default_fallback`)
 2. **A2 re-open** — only after a strategy decision produces a route with a positive ladder band
