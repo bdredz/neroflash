@@ -154,7 +154,8 @@ async function evaluateRoutes(
         triangularProfitable: stats.triangularProfitable,
         v1FilteredNonApproved: stats.v1FilteredNonApproved,
         paperExperimentId: process.env.PAPER_EXPERIMENT_ID ?? undefined,
-        totalRoutes: routes.length
+        totalRoutes: routes.length,
+        feeVariantPoolsMonitored: stats.feeVariantPoolsMonitored
       },
       "route scan complete"
     );

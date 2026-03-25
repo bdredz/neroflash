@@ -55,6 +55,8 @@ function createCandidate(
     exitPoolAddress: "0xpool2",
     entryDex: "Uniswap V3 (Base)",
     exitDex: "Uniswap V3 (Base)",
+    entryPoolFeeBps: 30,
+    exitPoolFeeBps: 30,
     flashAmountWei: 100n,
     bridgeToken: "0xusdc",
     firstOutputWei: 100n,

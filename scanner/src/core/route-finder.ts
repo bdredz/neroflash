@@ -18,6 +18,7 @@ export interface RouteScanStats {
   triangularFirstLegs: number;
   triangularProfitable: number;
   v1FilteredNonApproved: number;
+  feeVariantPoolsMonitored: number;
 }
 
 export type DirectRejectionReason =
@@ -32,6 +33,8 @@ export interface RejectedDirectCandidate {
   exitPoolAddress: string;
   entryDex: string;
   exitDex: string;
+  entryPoolFeeBps: number;
+  exitPoolFeeBps: number;
   flashAmountWei: bigint;
   bridgeToken?: string;
   firstOutputWei: bigint;
@@ -54,6 +57,17 @@ export function findRoutes(
 ): RouteScanResult {
   const weth = getChainConfig(chain).weth.toLowerCase();
   const pools = registry.getAllPools(chain);
+
+  // Count V3 pools with fee tiers that differ from their DEX default
+  const feeVariantPoolsMonitored = pools.filter(p => {
+    if (p.dexType !== 'v3') return false;
+    try {
+      const dex = getDexConfigByName(p.dex);
+      return p.feeBps !== dex.defaultFeeBps;
+    } catch {
+      return false;
+    }
+  }).length;
 
   const directResult = findDirectRoutes(registry, chain, weth, flashAmount, logger);
 
@@ -85,7 +99,8 @@ export function findRoutes(
       directRejectedSecondLegNonPositive: directResult.rejectedSecondLegNonPositive,
       triangularFirstLegs: 0,
       triangularProfitable: 0,
-      v1FilteredNonApproved
+      v1FilteredNonApproved,
+      feeVariantPoolsMonitored
     },
     rejectedDirectCandidates: directResult.rejectedCandidates,
   };
@@ -285,6 +300,8 @@ function createRejectedDirectCandidate(input: {
     exitPoolAddress: input.exitPool.poolAddress,
     entryDex: input.entryPool.dex,
     exitDex: input.exitPool.dex,
+    entryPoolFeeBps: input.entryPool.feeBps,
+    exitPoolFeeBps: input.exitPool.feeBps,
     flashAmountWei: input.flashAmount,
     bridgeToken: input.bridgeToken,
     firstOutputWei: input.firstOutput ?? 0n,
@@ -307,6 +324,8 @@ function logDirectRejection(logger: Logger | undefined, rejection: RejectedDirec
     exitPoolAddress: rejection.exitPoolAddress,
     entryDex: rejection.entryDex,
     exitDex: rejection.exitDex,
+    entryPoolFeeBps: rejection.entryPoolFeeBps,
+    exitPoolFeeBps: rejection.exitPoolFeeBps,
     flashAmountWei: rejection.flashAmountWei.toString(),
     bridgeToken: rejection.bridgeToken,
     firstOutputWei: rejection.firstOutputWei.toString(),
