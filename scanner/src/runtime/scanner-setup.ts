@@ -1,7 +1,7 @@
 import { MAX_FLASH_AMOUNT, closeDatabase, getActivePairs, getDb, type ChainConfig, type PriceQuote } from 'neroflash-shared';
-import { parseEther } from 'viem';
+import { parseEther, createPublicClient, http, type PublicClient, type Address } from 'viem';
 import { getDexConfigByName } from '../config/dexes';
-import type { PoolMonitor } from '../core/pool-monitor';
+import type { PoolMonitor, MonitoredPool } from '../core/pool-monitor';
 import type { Logger } from 'pino';
 import { getEffectiveMaxFlashAmount } from '../execution/contract-limits';
 
@@ -25,24 +25,135 @@ export function parseArgs(args: string[]): CliArgs {
   };
 }
 
-export function seedPools(monitor: PoolMonitor, chain: string): void {
-  for (const pair of getActivePairs(chain)) {
+const V3_POOL_FEE_ABI = [
+  {
+    inputs: [],
+    name: 'fee',
+    outputs: [{ name: '', type: 'uint24' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+] as const;
+
+export type FeeSource = 'on_chain' | 'default' | 'default_fallback';
+
+export interface ResolvedFee {
+  feeBps: number;
+  feeSource: FeeSource;
+}
+
+/**
+ * Resolve authoritative fee for a pool.
+ *
+ * V3-family pools (excluding Camelot/Algebra): query immutable fee() on-chain.
+ * On-chain fee() returns uint24 (e.g. 500 = 0.05% = 5 bps).
+ *
+ * Camelot/Algebra pools: skip RPC (they use dynamic fees and the Algebra quoter
+ * does not take a fee parameter). Return DEX default with source='default'.
+ *
+ * V2/other pools: use DEX default (fee is not pool-specific).
+ *
+ * On RPC failure for V3: fallback to default with 'default_fallback' source.
+ */
+export async function resolvePoolFeeBps(
+  client: PublicClient | null,
+  poolAddress: string,
+  monitorModel: string,
+  dexType: string,
+  defaultFeeBps: number,
+): Promise<ResolvedFee> {
+  // Non-V3 monitor model: fee is not pool-specific
+  if (monitorModel !== 'v3') {
+    return { feeBps: defaultFeeBps, feeSource: 'default' };
+  }
+
+  // Camelot/Algebra: dynamic fees, no fee() function, quoter handles internally
+  if (dexType === 'camelot') {
+    return { feeBps: defaultFeeBps, feeSource: 'default' };
+  }
+
+  if (!client) {
+    return { feeBps: defaultFeeBps, feeSource: 'default_fallback' };
+  }
+
+  try {
+    const feeRaw = await client.readContract({
+      address: poolAddress as Address,
+      abi: V3_POOL_FEE_ABI,
+      functionName: 'fee',
+    });
+    // On-chain fee() returns uint24 in hundredths of a bps (e.g. 500 = 5 bps)
+    const feeBps = Number(feeRaw) / 100;
+    return { feeBps, feeSource: 'on_chain' };
+  } catch {
+    return { feeBps: defaultFeeBps, feeSource: 'default_fallback' };
+  }
+}
+
+export async function seedPools(
+  monitor: PoolMonitor,
+  chainConfig: ChainConfig,
+  logger: Logger,
+): Promise<void> {
+  const chain = chainConfig.name;
+  const pairs = getActivePairs(chain);
+
+  // Create a temporary client for startup fee queries only
+  const client = createPublicClient({
+    transport: http(chainConfig.httpRpc),
+  });
+
+  // Resolve all V3 pool fees in parallel
+  const feeQueries: Promise<{ pool: MonitoredPool; resolved: ResolvedFee }>[] = [];
+
+  for (const pair of pairs) {
     const dexA = getDexConfigByName(pair.dexA);
     const dexB = getDexConfigByName(pair.dexB);
-    void monitor.addPool({
-      poolAddress: pair.poolAAddr,
-      dex: dexA,
-      token0: pair.tokenIn,
-      token1: pair.tokenOut,
-      feeBps: dexA.defaultFeeBps
-    });
-    void monitor.addPool({
-      poolAddress: pair.poolBAddr,
-      dex: dexB,
-      token0: pair.tokenIn,
-      token1: pair.tokenOut,
-      feeBps: dexB.defaultFeeBps
-    });
+
+    feeQueries.push(
+      resolvePoolFeeBps(client, pair.poolAAddr, dexA.monitorModel, dexA.type, dexA.defaultFeeBps)
+        .then(resolved => ({
+          pool: {
+            poolAddress: pair.poolAAddr,
+            dex: dexA,
+            token0: pair.tokenIn,
+            token1: pair.tokenOut,
+            feeBps: resolved.feeBps,
+          },
+          resolved,
+        }))
+    );
+    feeQueries.push(
+      resolvePoolFeeBps(client, pair.poolBAddr, dexB.monitorModel, dexB.type, dexB.defaultFeeBps)
+        .then(resolved => ({
+          pool: {
+            poolAddress: pair.poolBAddr,
+            dex: dexB,
+            token0: pair.tokenIn,
+            token1: pair.tokenOut,
+            feeBps: resolved.feeBps,
+          },
+          resolved,
+        }))
+    );
+  }
+
+  const results = await Promise.all(feeQueries);
+
+  for (const { pool, resolved } of results) {
+    logger.info({
+      event: 'pool_fee_audit',
+      poolAddress: pool.poolAddress,
+      dexName: pool.dex.name,
+      dexType: pool.dex.type,
+      monitorModel: pool.dex.monitorModel,
+      defaultFeeBps: pool.dex.defaultFeeBps,
+      loadedFeeBps: pool.feeBps,
+      feeSource: resolved.feeSource,
+      chain,
+    }, `pool fee resolved: ${pool.feeBps} bps (${resolved.feeSource})`);
+
+    void monitor.addPool(pool);
   }
 }
 

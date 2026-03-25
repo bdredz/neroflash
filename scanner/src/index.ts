@@ -64,7 +64,7 @@ async function main(): Promise<void> {
 
   initDatabase();
   validatePairLinkage(chain.name, logger);
-  seedPools(monitor, chain.name);
+  await seedPools(monitor, chain, logger);
   registerShutdown(monitor, () => {
     brain.stop();
   });
