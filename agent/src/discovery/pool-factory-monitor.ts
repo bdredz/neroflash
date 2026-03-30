@@ -1,6 +1,6 @@
 import { createPublicClient, webSocket, http, parseAbiItem, decodeEventLog, type Chain } from 'viem';
 import { base, arbitrum, zksync } from 'viem/chains';
-import { insertPair, getChainConfig } from 'neroflash-shared';
+import { insertPair, getChainConfig, getSystemState, setSystemState } from 'neroflash-shared';
 import logger from '../logger';
 import { filterPool } from './liquidity-filter';
 
@@ -51,6 +51,7 @@ export function areFactoryMonitorsStopped(): boolean {
 
 export async function stopFactoryMonitors(): Promise<string[]> {
   factoryMonitorsStopped = true;
+  setSystemState('alchemy_services_stopped', 'true');
   const stopped: string[] = [];
 
   // Clear polling timers
@@ -88,6 +89,7 @@ export async function stopFactoryMonitors(): Promise<string[]> {
 
 export async function restartFactoryMonitors(): Promise<void> {
   factoryMonitorsStopped = false;
+  setSystemState('alchemy_services_stopped', 'false');
   await startFactoryMonitors();
 }
 
@@ -181,6 +183,13 @@ function startPollingFactoryMonitor(
 }
 
 export async function startFactoryMonitors() {
+  // Respect persisted shutdown state (survives ops-agent restarts)
+  if (getSystemState('alchemy_services_stopped') === 'true') {
+    factoryMonitorsStopped = true;
+    log.info('Factory monitors skipped — alchemy_services_stopped=true. Use /startalchemy to resume.');
+    return;
+  }
+
   for (const [chainName, factories] of Object.entries(FACTORIES)) {
     const chainConfig = getChainConfig(chainName);
     if (!chainConfig.supportsSubscriptions) {
