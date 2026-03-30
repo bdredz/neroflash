@@ -27,6 +27,7 @@ import logger from '../logger';
 import { calculateSystemKPIs } from '../kpi/engine';
 import { parseScannerHealth } from '../monitoring/scanner-health-types';
 import { runDataAudit, formatAuditReport } from '../monitoring/data-auditor';
+import { stopFactoryMonitors, restartFactoryMonitors, areFactoryMonitorsStopped } from '../discovery/pool-factory-monitor';
 
 const log = logger.child({ component: 'telegram-bot' });
 const execAsync = promisify(exec);
@@ -612,6 +613,141 @@ export function initTelegramBot(): Telegraf {
     if (scannerStopSessions.has(chatId)) {
       scannerStopSessions.delete(chatId);
       ctx.reply('Cancelled.');
+    }
+  });
+
+  // ── /stopalchemy — One-shot shutdown of ALL Alchemy-billed services ──
+  bot.command('stopalchemy', async (ctx) => {
+    try {
+      await ctx.reply('🛑 Shutting down all Alchemy services...');
+      const results: string[] = [];
+      const errors: string[] = [];
+
+      // 1. Stop all scanner PM2 processes
+      const scanners = await getPm2Scanners();
+      const runningScanners = scanners.filter(s => s.status === 'online');
+      for (const s of runningScanners) {
+        try {
+          await execAsync(`pm2 stop ${s.name}`);
+          results.push(`✅ ${s.name} stopped`);
+        } catch (err) {
+          errors.push(`❌ ${s.name}: ${err instanceof Error ? err.message : err}`);
+        }
+      }
+      if (runningScanners.length === 0) {
+        results.push('ℹ️ All scanners already stopped');
+      }
+
+      // 2. Stop factory monitors (WebSocket + polling inside ops-agent)
+      try {
+        const stoppedMonitors = await stopFactoryMonitors();
+        if (stoppedMonitors.length > 0) {
+          results.push(`✅ Factory monitors stopped: ${stoppedMonitors.join(', ')}`);
+        } else {
+          results.push('ℹ️ Factory monitors already stopped');
+        }
+      } catch (err) {
+        errors.push(`❌ Factory monitors: ${err instanceof Error ? err.message : err}`);
+      }
+
+      // 3. Save PM2 state so stopped services don't restart on reboot
+      try {
+        await execAsync('pm2 save');
+        results.push('✅ PM2 state saved');
+      } catch (err) {
+        errors.push(`❌ PM2 save: ${err instanceof Error ? err.message : err}`);
+      }
+
+      // 4. Log the decision
+      insertAgentDecision({
+        timestamp: Math.floor(Date.now() / 1000),
+        decision: 'STOP_ALL_ALCHEMY',
+        pairId: null,
+        chain: 'all',
+        reasoning: 'All Alchemy-billed services stopped via /stopalchemy command',
+        oldValue: 'running',
+        newValue: 'stopped'
+      });
+
+      // 5. Report
+      let msg = '🔴 *Alchemy Services Shutdown*\n━━━━━━━━━━━━━━━━━━━\n';
+      msg += results.join('\n') + '\n';
+      if (errors.length > 0) {
+        msg += '\n⚠️ *Errors:*\n' + errors.join('\n') + '\n';
+      }
+      msg += '\n_Zero Alchemy API calls active._';
+      msg += '\nUse /startalchemy to resume.';
+
+      await ctx.replyWithMarkdown(msg);
+      log.info({ results, errors }, 'All Alchemy services stopped via /stopalchemy');
+    } catch (err: unknown) {
+      log.error({ err }, '/stopalchemy command failed');
+      await ctx.reply('❌ Failed to stop Alchemy services. Check logs.');
+    }
+  });
+
+  // ── /startalchemy — Resume ALL Alchemy-billed services ──
+  bot.command('startalchemy', async (ctx) => {
+    try {
+      await ctx.reply('🟢 Starting all Alchemy services...');
+      const results: string[] = [];
+      const errors: string[] = [];
+
+      // 1. Restart factory monitors (WebSocket + polling inside ops-agent)
+      try {
+        await restartFactoryMonitors();
+        results.push('✅ Factory monitors restarted');
+      } catch (err) {
+        errors.push(`❌ Factory monitors: ${err instanceof Error ? err.message : err}`);
+      }
+
+      // 2. Start all scanner PM2 processes
+      const scanners = await getPm2Scanners();
+      const stoppedScanners = scanners.filter(s => s.status !== 'online');
+      for (const s of stoppedScanners) {
+        try {
+          await execAsync(`pm2 start ${s.name}`);
+          results.push(`✅ ${s.name} started`);
+        } catch (err) {
+          errors.push(`❌ ${s.name}: ${err instanceof Error ? err.message : err}`);
+        }
+      }
+      if (stoppedScanners.length === 0) {
+        results.push('ℹ️ All scanners already running');
+      }
+
+      // 3. Save PM2 state
+      try {
+        await execAsync('pm2 save');
+        results.push('✅ PM2 state saved');
+      } catch (err) {
+        errors.push(`❌ PM2 save: ${err instanceof Error ? err.message : err}`);
+      }
+
+      // 4. Log the decision
+      insertAgentDecision({
+        timestamp: Math.floor(Date.now() / 1000),
+        decision: 'START_ALL_ALCHEMY',
+        pairId: null,
+        chain: 'all',
+        reasoning: 'All Alchemy-billed services resumed via /startalchemy command',
+        oldValue: 'stopped',
+        newValue: 'running'
+      });
+
+      // 5. Report
+      let msg = '🟢 *Alchemy Services Resumed*\n━━━━━━━━━━━━━━━━━━━\n';
+      msg += results.join('\n') + '\n';
+      if (errors.length > 0) {
+        msg += '\n⚠️ *Errors:*\n' + errors.join('\n') + '\n';
+      }
+      msg += '\n_All Alchemy API calls active._';
+
+      await ctx.replyWithMarkdown(msg);
+      log.info({ results, errors }, 'All Alchemy services started via /startalchemy');
+    } catch (err: unknown) {
+      log.error({ err }, '/startalchemy command failed');
+      await ctx.reply('❌ Failed to start Alchemy services. Check logs.');
     }
   });
 

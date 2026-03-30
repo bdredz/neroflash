@@ -40,6 +40,57 @@ export function getFactoryMonitorLastEvent(chain: string): number | undefined {
   return lastEventTimestamp.get(chain);
 }
 
+// --- Shutdown / restart support ---
+let factoryMonitorsStopped = false;
+const activeWsClients: { chain: string; transport: any }[] = [];
+const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function areFactoryMonitorsStopped(): boolean {
+  return factoryMonitorsStopped;
+}
+
+export async function stopFactoryMonitors(): Promise<string[]> {
+  factoryMonitorsStopped = true;
+  const stopped: string[] = [];
+
+  // Clear polling timers
+  for (const [chain, timer] of factoryPollTimers.entries()) {
+    clearInterval(timer);
+    stopped.push(`${chain} (polling)`);
+    log.info({ chain }, 'Factory monitor polling stopped');
+  }
+  factoryPollTimers.clear();
+  factoryLastBlock.clear();
+
+  // Destroy WebSocket clients
+  for (const { chain, transport } of activeWsClients) {
+    try {
+      if (transport?.close) await transport.close();
+      else if (transport?.destroy) transport.destroy();
+    } catch (err) {
+      log.warn({ chain, err: err instanceof Error ? err.message : err }, 'Error closing factory monitor WS');
+    }
+    stopped.push(`${chain} (websocket)`);
+    log.info({ chain }, 'Factory monitor WS stopped');
+  }
+  activeWsClients.length = 0;
+
+  // Clear any pending reconnect timers
+  for (const [chain, timer] of reconnectTimers.entries()) {
+    clearTimeout(timer);
+    log.info({ chain }, 'Factory monitor reconnect timer cancelled');
+  }
+  reconnectTimers.clear();
+
+  log.info({ stopped }, 'All factory monitors stopped');
+  return stopped;
+}
+
+export async function restartFactoryMonitors(): Promise<void> {
+  factoryMonitorsStopped = false;
+  await startFactoryMonitors();
+}
+
 // --- Polling fallback for chains without eth_subscribe (e.g. ZKsync) ---
 const factoryPollTimers = new Map<string, ReturnType<typeof setInterval>>();
 const factoryLastBlock = new Map<string, bigint>();
@@ -154,6 +205,11 @@ function startChainMonitor(
   factories: { v2?: string; v3?: string },
   reconnectAttempt: number
 ): void {
+  if (factoryMonitorsStopped) {
+    log.info({ chain: chainName }, 'Factory monitors stopped — skipping start');
+    return;
+  }
+
   try {
     const viemChain = CHAIN_MAP[chainName as keyof typeof CHAIN_MAP];
     const chainConfig = getChainConfig(chainName);
@@ -166,10 +222,12 @@ function startChainMonitor(
       return;
     }
 
+    const wsTransport = webSocket(wsRpc, { retryCount: 5 });
     const client = createPublicClient({
       chain: viemChain,
-      transport: webSocket(wsRpc, { retryCount: 5 }),
+      transport: wsTransport,
     });
+    activeWsClients.push({ chain: chainName, transport: (client as any).transport });
 
     if (factories.v2) {
       client.watchEvent({
@@ -225,9 +283,11 @@ function startChainMonitor(
       { chain: chainName, attempt: reconnectAttempt, delayMs: delay, err: err instanceof Error ? err.message : err },
       'Failed to start factory monitor — retrying'
     );
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      reconnectTimers.delete(chainName);
       startChainMonitor(chainName, wsRpc, factories, reconnectAttempt + 1);
     }, delay);
+    reconnectTimers.set(chainName, timer);
   }
 }
 
