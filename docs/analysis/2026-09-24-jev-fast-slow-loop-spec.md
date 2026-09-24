@@ -1,7 +1,7 @@
 # Jev Fast/Slow Loop — Zero-Trust Analysis and Spec
 
 > Date: 2026-09-24
-> Inputs reviewed: full repo at `8a476f1`, Gemini export (2026-09-23), the "self-rewriting solana trading system on a $8 vps" article screenshot, TypeSafe/Jev public docs (via search index; docs.typesafe.ai, openrouter.ai, pydantic.dev, cloudflare, dev.to, x.com are egress-blocked from this session — every Jev API detail below is flagged UNVERIFIED until the contract test in §7.1 runs).
+> Inputs reviewed: full repo at `8a476f1`, Gemini exports (2026-09-23, two files), the "self-rewriting solana trading system on a $8 vps" article screenshot, and the operator-supplied TypeSafe implementation brief (docs.typesafe.ai as of 2026-09-23). Rev 2 (2026-09-24): Jev API details corrected from the brief; §10 added.
 > Posture: STRICT_MODE ELITE_SURGICAL. Nothing in here is "done" until it runs on a box and produces a log line.
 
 ---
@@ -24,7 +24,7 @@ Screenshot is 105 px wide; body text is unreadable, section headers and figures 
 |---|---|---|
 | Hero: "JEV TEST $38,914.11 +$4,344.55", tabs **Jev / Fable / Hermes** | A three-way comparison dashboard: Jev-driven loop vs. a Claude Fable-driven loop vs. a Hermes (Nous) agent loop | ⚠ Timeframe, starting capital, fees, and whether this is paper or live are not visible. Treat as marketing until reproduced. |
 | "One decides. One rewrites." | Fast loop = Jev; slow loop = Fable (Claude). Hermes appears as the third comparator | Fable = the model writing this doc. Its role is nightly policy rewrite, not per-tick decisions. |
-| "make a decision model, not a chat model" + JSON request/response blocks | Jev `POST /api/alpha/decisions` with typed questions; output is probabilities, not text | ⚠ Exact schema unverified (egress-blocked). See §7.1. |
+| "make a decision model, not a chat model" + JSON request/response blocks | Jev `POST https://api.typesafe.ai/v1/systemone` with a `state` and a `questions` map (`choice` / `score` / `noul`); output is typed answers with probabilities, never text | Schema confirmed from the TypeSafe brief. Article's exact call: state `"thin bot_war pumping violent flat green wide calm early mid quiet held"`, questions `action` (choice buy/sell/hold) + `skip_this_cycle` (noul). |
 | "It can't do math. So I never give it a number." + mapping table (`thin`, `bot_war`, `pumping`, `violent`) | Quantile-bucket every numeric feature into a categorical token before it reaches the model | This is the single most important design idea in the article. It is also where fragility hides: bucket edges must be *calibrated from your own data*, not hand-picked. |
 | "keep the whole state in twelve words" | State string ≈ 12 tokens | Correct for latency and cost. Also the ceiling on how much the model can know. |
 | "ask ... questions ... answer with thresholds" | Multiple typed questions per call; deterministic threshold layer converts probabilities to actions | The threshold layer is the real policy. It, not the model, is what the slow loop rewrites. |
@@ -71,7 +71,7 @@ Screenshot is 105 px wide; body text is unreadable, section headers and figures 
 - **"DeepSeek R1 or Claude 3.5 Sonnet for the slow loop":** use the model with the best reasoning you can pay for. The slow loop runs once a day; cost is irrelevant. The article uses Fable; do the same.
 
 ### Mine (flagged so you can check them)
-- Jev's probabilities are calibrated *on TypeSafe's training distribution*, not on Solana microstructure. Until §6.4's calibration ledger shows Brier < 0.22 and ECE < 0.05 on **your** decisions, treat its output as an opinion, not a probability.
+- **Jev's `confidence` is not accuracy.** TypeSafe's docs: "Confidence describes the answer's shape, not whether it is correct. Validate on real data." The article's Step 5 premise ("0.81 confidence means it should be right ~80% of the time") is contradicted by the vendor. Jev has no market training, no per-account fine-tuning, and reads state literally. Until §6.4's calibration ledger shows Brier < 0.22 and ECE < 0.05 on **your** decisions, treat its output as a zero-shot prior, not a probability.
 - A 12-token state cannot encode a rug. Rug/honeypot screening is a deterministic pre-filter (§6.2), not a model question.
 - The Jev API shape below is reconstructed from secondary sources. First deliverable is a contract test, not a feature.
 
@@ -184,7 +184,7 @@ Each has a phase-aware threshold (paper vs live) and an incident on breach. A me
 
 | Node | Deliverable | Gate to next |
 |---|---|---|
-| **S0** | `jev-client.ts` + **contract test** against the live API (schema, latency p50/p95 over 100 calls, error shapes). Fixes every UNVERIFIED flag in this doc. | Test passes; schema committed to `docs/specs/JEV_API_CONTRACT.md` |
+| **S0** | `jev-client.ts` on `@typesafe-ai/sdk` (Node 20+, `TYPESAFE_API_KEY` server-side, model pinned to `jev-1.13.0` once thresholds are tuned) + **contract test** against the live API: schema, latency p50/p95 over 100 calls, error classes, 1,200 req/min budget vs. our tick load. All questions and thresholds in one constants file per TypeSafe's guidance. | Test passes; measured latency committed to `docs/specs/JEV_API_CONTRACT.md` |
 | **S1** | Box bootstrapped (§5.2); `state-collector` running paper, writing raw features for 20 tokens; heartbeats visible in `/health` | 24 h zero-gap collection |
 | **S2** | Bucketizer + ledger + Jev decisions in **shadow** (log only, no intents) | 48 h; first Brier/ECE report |
 | **S3** | Policy engine + paper executor (Jupiter quotes both sides); `/policy` command | 7 days paper, ≥ 100 decisions, Brier < 0.25 on `enter` |
@@ -203,8 +203,21 @@ Fix the `/golive` shadowing bug before S5 regardless — it is the same class of
 5. **Create `memory/`** or delete the CLAUDE.md rules that reference it.
 6. **Move `data/` out of the checkout** on the VPS (P1 HEAD drift).
 
-## 9. Sources (public, secondary; primary docs were egress-blocked)
-- Jev primitives Choice/Score/Noul, `POST /api/alpha/decisions`, `typesafe/jev-1.13` / `jev-latest`, $0.042/M input, public API since 2026-09-21: OpenRouter community guide, Pydantic AI model page, Cloudflare AI model page, DEV Community guide, jevmodel.org.
+## 9. Sources
+- **Primary (operator-supplied brief of docs.typesafe.ai, 2026-09-23):** `POST /v1/systemone`; `state` string/object/array (text only); `questions` map of `choice` (≤255 options) / `score` (2–10 levels) / `noul`; answers carry `probabilities` + `confidence` (choice, score) or `noul` 0–1; `jev-1.13.0` (`jev-latest` alias), $0.042/M input, output free, 1,200 req/min, 250k tok/s, 64k context; no fine-tuning; SDKs `@typesafe-ai/sdk` and `typesafe-sdk`; documented jaggedness: literal reading, no math, weak on raw numbers, adversarial state moves answers, confidence ≠ correctness.
+- Secondary: OpenRouter community guide, Pydantic AI model page, Cloudflare AI model page, DEV Community guide, jevmodel.org (search index only).
 - Latency 70–500 ms, "193× faster / 445× cheaper" claims: Tom's Hardware coverage of the TypeSafe launch.
 - The article: x.com/alexsssaint/status/2102420062023946602 (screenshot only; body unreadable at 105 px).
 - Gemini export 2026-09-23 (reviewed, corrected in §3).
+
+## 10. Rev 2 — What Jev actually is, and what that changes (2026-09-24)
+
+Read after the operator supplied the TypeSafe implementation brief.
+
+1. **Jev is a general-purpose semantic judge, not a market model.** It is trained to make "gut-check" judgments a knowledgeable person could make in seconds, over text. It has never seen a fill, a rug, or a Jito auction. When it answers `buy 0.11 / sell 0.08 / hold 0.81` to `"thin bot_war pumping violent ..."`, it is reading the *connotation of those English words* against the `criteria` text. The intelligence in the article's loop is therefore in three places, none of them Jev: the bucketizer that chooses the words, the `criteria` text that maps words to actions, and the nightly model that rewrites that text. **Jev is a fuzzy rules engine that generalizes across word combinations the rules never enumerated.** That is useful. It is not "AI that learned to trade."
+2. **Consequence for the slow loop:** rewriting `instructions`/`criteria` changes the meaning of every past decision under the same state string. Every accepted rewrite must therefore (a) be replayed against the raw ledger before acceptance (§6.6 step 5) and (b) reset the calibration window. Without replay, the article's loop is un-measurable drift dressed as learning.
+3. **Consequence for calibration:** the only calibrated probability you will ever have is one fitted on your own outcomes. Plan: once the ledger holds ≥300 labeled decisions, fit a logistic regression / gradient-boosted classifier on the *same bucketed features* and compare it to Jev by Brier on a holdout. Route weight to whichever is better per state bucket. Jev is the day-1 prior; your fitted model is the posterior. This is TypeSafe's own recommendation ("feed probabilities into a classical ML model as features").
+4. **Where Jev is uniquely strong for this bot:** text. Token name, description, socials, and dev messages are text; a numeric model cannot read them. Nouls like "does `token.description` promise guaranteed returns?", "is `token.name` a spoof of a listed asset?", "do `socials` and `description` describe the same project?" are exactly the "atomic literal question" shape the docs recommend. Caveat from the docs: adversarial text in state moves answers, so these are **ranking inputs after deterministic filters**, never the filter itself.
+5. **Batching:** all questions over one token go in one request (parallel, ~100 ms). Different tokens are different states; send concurrently, one request each. 20 tokens × 5 s tick = 240 req/min, well under 1,200. Do not stuff 20 tokens into one state; the docs flag "large irrelevant state" as an accuracy killer.
+6. **Speed, re-derived from first principles (operator pushed back, correctly):** speed is a *threshold* relative to the decay half-life of the signal, not a scaling factor. Atomic arb: half-life ≈ 1 block; you lose to colocated searchers at any VPS latency, which is what six months of NeroFlash data shows. Memecoin momentum: half-life ≈ minutes; a 5 s decision tick clears the threshold, and every millisecond after that is spent at the **execution stage**: land in the next 1–2 slots at the quoted price (Jito bundle, tip from fee estimate, dynamic slippage cap, staked RPC connection) and never be stale on an exit (event-driven wake on a held position's price move). That is where speed is critical and where the budget goes. Faster decisions than the signal half-life buy nothing; slower execution than 1–2 slots loses everything.
+7. **Speed of learning is the speed that compounds.** Two trades a day is 60 labeled outcomes a month, too few to calibrate a 12-token state. Target 20–50 decisions/day at small size (more tokens tracked, smaller position) so the nightly loop has statistical power within a week, not a quarter.
