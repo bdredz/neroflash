@@ -1,7 +1,7 @@
 # NeroFlash Documentation Index
 
 > Navigation map for agents and humans. Start here.
-> Last updated: 2026-03-24 (Rev 5)
+> Last updated: 2026-09-24 (Rev 6)
 
 ## How to use this index
 
@@ -45,6 +45,7 @@ Read this file first. It tells you where everything is. Each section links to on
 | Document | Purpose | When to read |
 |----------|---------|-------------|
 | [analysis/2026-03-23-trade-analysis-tools-roadmap.md](analysis/2026-03-23-trade-analysis-tools-roadmap.md) | Python tool evaluation (empyrical, vectorbt, MLFinLab, statsmodels) with data-quality triggers | Deciding when to add statistical tools |
+| [analysis/2026-09-24-jev-fast-slow-loop-spec.md](analysis/2026-09-24-jev-fast-slow-loop-spec.md) | Zero-trust review of the Jev fast/slow-loop architecture vs. repo truth; box choice corrections; spec for a `solana/` workspace + slow-loop port-back | Before building any decision-model or Solana work |
 
 ## 5. Active Plans
 
